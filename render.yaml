@@ -1,0 +1,16 @@
+# Render blueprint: New -> Blueprint -> pick this repo. Render asks for the two secret values.
+services:
+  - type: web
+    name: schema-board
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: BOARD_ID
+        value: main

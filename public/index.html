@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schema Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: slim toolbar on top, a dotted drafting canvas below where table cards float and relationship lines connect them. */
+:root {
+  --bg: #eef2f3;
+  --grid: #c9d3d6;
+  --surface: #ffffff;
+  --ink: #1b2630;
+  --muted: #5d6b75;
+  --line: #d5dde0;
+  --accent: #0d7480;
+  --accent-soft: #d8eef0;
+  --pk: #b86a00;
+  --danger: #b3261e;
+  --rel: #3f5563;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad;
+  --line: #2e3c45; --accent: #4cc0cb; --accent-soft: #173a40; --pk: #f0a640; --danger: #ff8a80; --rel: #9fb4c0;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad;
+  --line: #2e3c45; --accent: #4cc0cb; --accent-soft: #173a40; --pk: #f0a640; --danger: #ff8a80; --rel: #9fb4c0;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; font-size: 14px; background: var(--bg); color: var(--ink); font-family: var(--font-body); display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; margin-right: auto; }
+.brand small { font-family: var(--font-mono); font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 7px 12px; font-weight: 500; font-size: 13px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.btn.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.people { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.notice { font-size: 12px; padding: 6px 16px; background: var(--accent-soft); color: var(--ink); }
+.notice[hidden] { display: none !important; }
+
+.stage { flex: 1; min-height: 0; overflow: auto; position: relative; cursor: grab; }
+.stage.panning { cursor: grabbing; user-select: none; }
+.sizer { position: relative; }
+.canvas {
+  position: absolute; left: 0; top: 0; width: 3000px; height: 2400px; transform-origin: 0 0; cursor: default;
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px;
+}
+svg.links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+svg.links line { stroke: var(--rel); stroke-width: 1.6; pointer-events: stroke; }
+svg.links .end { font-family: var(--font-mono); font-size: 12px; font-weight: 500; fill: var(--rel); }
+svg.links .tag { pointer-events: all; cursor: pointer; }
+svg.links .tag rect { fill: var(--surface); stroke: var(--rel); }
+svg.links .tag text { font-family: var(--font-mono); font-size: 11px; fill: var(--ink); }
+svg.links .tag .x { fill: var(--danger); }
+
+.empty { position: absolute; left: 60px; top: 60px; max-width: 360px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.empty h2 { font-family: var(--font-display); color: var(--ink); font-size: 22px; margin: 0 0 6px; text-wrap: balance; }
+
+.card {
+  position: absolute; width: 250px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.06); touch-action: none;
+}
+.card.pick { outline: 2px dashed var(--accent); outline-offset: 3px; cursor: crosshair; }
+.card.src { outline: 2px solid var(--accent); outline-offset: 3px; }
+.head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line); cursor: grab; background: var(--accent-soft); border-radius: 8px 8px 0 0; }
+.head:active { cursor: grabbing; }
+.head input { flex: 1; min-width: 0; border: 0; background: transparent; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink); padding: 3px 2px; }
+.icon { border: 0; background: transparent; width: 26px; height: 26px; border-radius: 5px; font-size: 14px; color: var(--muted); display: grid; place-items: center; flex: none; }
+.icon:hover { background: var(--surface); color: var(--ink); }
+.icon.del:hover { color: var(--danger); }
+.attrs { display: flex; flex-direction: column; padding: 4px 0; }
+.row { display: grid; grid-template-columns: 22px 22px 1fr 82px 22px; align-items: center; gap: 2px; padding: 1px 6px; }
+.fk { border: 0; background: transparent; font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--line); padding: 2px 0; border-radius: 4px; }
+.fk.yes { color: var(--accent); }
+.ref { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--accent); padding: 0 0 3px; }
+.row .ref select { flex: 1; font-size: 11.5px; color: var(--accent); border-color: var(--line); padding: 2px 3px; }
+.keynote { font-family: var(--font-mono); font-size: 10.5px; color: var(--pk); padding: 5px 12px 0; }
+.legend { font-size: 11px; color: var(--muted); }
+.row input, .row select { border: 1px solid transparent; background: transparent; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); padding: 3px 4px; border-radius: 4px; min-width: 0; }
+.row input:hover, .row select:hover { border-color: var(--line); }
+.row select { color: var(--muted); }
+.pk { border: 0; background: transparent; font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--line); padding: 2px 0; border-radius: 4px; }
+.pk.yes { color: var(--pk); }
+.row .icon { width: 22px; height: 22px; font-size: 12px; opacity: .5; }
+.row:hover .icon { opacity: 1; }
+.add { border: 0; background: transparent; text-align: left; padding: 6px 12px 8px; font-size: 12px; color: var(--accent); font-weight: 500; }
+.add:hover { text-decoration: underline; }
+
+.zoombar {
+  position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
+  display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+.zoombar button { border: 0; background: transparent; min-width: 32px; height: 30px; border-radius: 6px; font-size: 15px; font-weight: 500; color: var(--ink); padding: 0 8px; }
+.zoombar button:hover { background: var(--accent-soft); color: var(--accent); }
+.zoombar #zoomPct { font-family: var(--font-mono); font-size: 12px; min-width: 54px; font-variant-numeric: tabular-nums; }
+.zoombar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.show { opacity: 1; }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: min(640px, 92vw); width: 100%; padding: 16px; }
+dialog h3 { font-family: var(--font-display); margin: 0 0 10px; }
+dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--bg); padding: 12px; border-radius: 6px; max-height: 50vh; overflow: auto; white-space: pre; }
+dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand">Schema Board<small id="status">connecting…</small></div>
+  <span class="people" id="people" hidden><span class="dot"></span><span id="peopleText"></span></span>
+  <button class="btn primary" id="addEntity">+ Table</button>
+  <button class="btn" id="linkMode">Link tables</button>
+  <button class="btn" id="exportSql">SQL</button>
+</header>
+<div class="notice" id="notice" hidden></div>
+<main class="stage" id="stage">
+  <div class="sizer" id="sizer">
+  <div class="canvas" id="canvas">
+    <svg class="links" id="links"></svg>
+    <div class="empty" id="empty" hidden>
+      <h2>No tables yet</h2>
+      Press <b>+ Table</b> to add one. Add columns inside it, then use <b>Link tables</b> to connect two of them.
+      Anyone with this page open sees changes as they happen.
+    </div>
+  </div>
+  </div>
+</main>
+<div class="zoombar" role="group" aria-label="Zoom">
+  <button id="zoomOut" title="Zoom out (Ctrl + scroll)" aria-label="Zoom out">−</button>
+  <button id="zoomPct" title="Back to 100%">100%</button>
+  <button id="zoomIn" title="Zoom in (Ctrl + scroll)" aria-label="Zoom in">+</button>
+  <span class="sep"></span>
+  <button id="zoomFit" title="Fit the whole schema on screen">Fit</button>
+</div>
+<div class="toast" id="toast"></div>
+<dialog id="sqlDlg">
+  <h3>SQL</h3>
+  <pre id="sqlOut"></pre>
+  <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn primary" id="sqlCopy">Copy</button></div>
+</dialog>
+
+<script>
+(() => {
+  const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
+  const KINDS = ["1:1", "1:N", "N:1", "N:M"];
+  const CARD_W = 250;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("canvas"), svg = $("links");
+
+  const state = { entities: {}, attrs: {}, links: {} };
+  const remoteDrag = {};      // entityId -> {x,y} from a friend currently dragging
+  let localDrag = null;       // {id,x,y}
+  let linkFrom = null, linkModeOn = false;
+  let ws = null;
+  let zoom = 1;
+  let fittedOnce = false;
+
+  // ---------- store: every change goes to the server over the WebSocket ----------
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  function wsSend(msg) {
+    if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg)); return true; }
+    toast("Not connected. Reconnecting…"); return false;
+  }
+  // Apply locally right away (so the UI feels instant), then the server's echo confirms it for everyone.
+  function put(col, id, data) { if (wsSend({ type: "op", action: "set", col, id, data })) { state[col][id] = data; render(); } }
+  function patch(col, id, data) { if (wsSend({ type: "op", action: "patch", col, id, data }) && state[col][id]) { state[col][id] = Object.assign({}, state[col][id], data); render(); } }
+  function del(col, id) { if (wsSend({ type: "op", action: "delete", col, id })) { delete state[col][id]; render(); } }
+
+  // ---------- helpers ----------
+  let toastT;
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200); }
+  function showNotice(msg) { const n = $("notice"); n.textContent = msg; n.hidden = false; }
+  const el = (tag, cls, props) => { const e = document.createElement(tag); if (cls) e.className = cls; if (props) Object.assign(e, props); return e; };
+  function attrsOf(eid) {
+    return Object.entries(state.attrs).filter(([, a]) => a.entity === eid)
+      .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+  }
+  function posOf(id) {
+    if (localDrag && localDrag.id === id) return localDrag;
+    if (remoteDrag[id]) return remoteDrag[id];
+    const e = state.entities[id]; return { x: e.x || 0, y: e.y || 0 };
+  }
+  const snap = (v) => Math.max(0, Math.round(v / 11) * 11);
+
+  // ---------- rendering ----------
+  const cards = {};
+  function render() {
+    const ids = Object.keys(state.entities);
+    $("empty").hidden = ids.length > 0;
+    for (const id of Object.keys(cards)) if (!state.entities[id]) { cards[id].root.remove(); delete cards[id]; }
+    for (const id of ids) renderCard(id);
+    renderLinks();
+  }
+
+  function renderCard(id) {
+    const ent = state.entities[id];
+    let c = cards[id];
+    if (!c) c = cards[id] = buildCard(id);
+    const p = posOf(id);
+    c.root.style.left = p.x + "px"; c.root.style.top = p.y + "px";
+    if (document.activeElement !== c.name) c.name.value = ent.name || "";
+    c.root.classList.toggle("pick", linkModeOn && linkFrom !== id);
+    c.root.classList.toggle("src", linkFrom === id);
+
+    const list = attrsOf(id);
+    const keep = new Set(list.map(([aid]) => aid));
+    for (const aid of Object.keys(c.rows)) if (!keep.has(aid)) { c.rows[aid].row.remove(); delete c.rows[aid]; }
+    list.forEach(([aid, a]) => {
+      let r = c.rows[aid];
+      if (!r) r = c.rows[aid] = buildRow(aid);
+      c.attrs.appendChild(r.row); // keeps order
+      if (document.activeElement !== r.name) r.name.value = a.name || "";
+      if (document.activeElement !== r.type) r.type.value = TYPES.includes(a.type) ? a.type : "varchar";
+      r.pk.classList.toggle("yes", !!a.pk);
+      r.pk.setAttribute("aria-pressed", a.pk ? "true" : "false");
+      r.fk.classList.toggle("yes", !!a.fk);
+      r.fk.setAttribute("aria-pressed", a.fk ? "true" : "false");
+      r.refWrap.hidden = !a.fk;
+      if (a.fk && document.activeElement !== r.ref) fillRefOptions(r.ref, aid, a.ref);
+    });
+    const pks = list.filter(([, a]) => a.pk).map(([, a]) => a.name || "?");
+    c.keynote.hidden = pks.length < 2;
+    c.keynote.textContent = "Composite key: (" + pks.join(", ") + ")";
+  }
+
+  // Options for an FK column: every column in every table, "table.column", primary keys first.
+  function fillRefOptions(sel, selfId, current) {
+    const opts = [];
+    for (const [eid, e] of Object.entries(state.entities))
+      for (const [aid, a] of attrsOf(eid)) if (aid !== selfId) opts.push({ aid, label: (e.name || "table") + "." + (a.name || "column") + (a.pk ? "  (PK)" : ""), pk: !!a.pk });
+    opts.sort((x, y) => (y.pk - x.pk) || x.label.localeCompare(y.label));
+    const sig = JSON.stringify([current, opts]);
+    if (sel.dataset.sig === sig) return;
+    sel.dataset.sig = sig;
+    sel.textContent = "";
+    sel.appendChild(el("option", "", { value: "", textContent: "pick a column…" }));
+    opts.forEach((o) => sel.appendChild(el("option", "", { value: o.aid, textContent: o.label })));
+    sel.value = current && state.attrs[current] ? current : "";
+  }
+
+  function buildCard(id) {
+    const root = el("div", "card"); root.dataset.id = id;
+    const head = el("div", "head");
+    const name = el("input", "", { id: "ent-" + id, placeholder: "table_name", spellcheck: false, "ariaLabel": "Table name" });
+    name.addEventListener("change", () => patch("entities", id, { name: name.value.trim() || "table" }));
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+    const linkBtn = el("button", "icon", { title: "Link to another table", innerHTML: "&#8599;" });
+    linkBtn.addEventListener("click", (e) => { e.stopPropagation(); startLink(id); });
+    const delBtn = el("button", "icon del", { title: "Delete table", innerHTML: "&#10005;" });
+    delBtn.addEventListener("click", (e) => { e.stopPropagation(); deleteEntity(id); });
+    head.append(name, linkBtn, delBtn);
+    const keynote = el("div", "keynote"); keynote.hidden = true;
+    const attrs = el("div", "attrs");
+    const add = el("button", "add", { textContent: "+ column" });
+    add.addEventListener("click", () => addAttr(id));
+    root.append(head, keynote, attrs, add);
+    canvas.appendChild(root);
+    enableDrag(root, head, id);
+    root.addEventListener("click", () => { if (linkModeOn && linkFrom && linkFrom !== id) finishLink(id); else if (linkModeOn && !linkFrom) startLink(id); });
+    return { root, name, keynote, attrs, rows: {} };
+  }
+
+  function buildRow(aid) {
+    const row = el("div", "row");
+    const pk = el("button", "pk", { textContent: "PK", title: "Primary key (mark several columns for a composite key)" });
+    pk.addEventListener("click", () => patch("attrs", aid, { pk: !state.attrs[aid].pk }));
+    const fk = el("button", "fk", { textContent: "FK", title: "Foreign key: points to a column in another table" });
+    fk.addEventListener("click", () => {
+      const a = state.attrs[aid];
+      if (a.fk) return patch("attrs", aid, { fk: false });
+      let ref = a.ref && state.attrs[a.ref] ? a.ref : "";
+      if (!ref) { // guess: a primary key in another table
+        const hit = Object.entries(state.attrs).find(([id2, b]) => id2 !== aid && b.pk && b.entity !== a.entity);
+        if (hit) ref = hit[0];
+      }
+      patch("attrs", aid, ref ? { fk: true, ref, type: state.attrs[ref].type || "int" } : { fk: true, ref });
+    });
+    const name = el("input", "", { id: "attr-" + aid, placeholder: "column", spellcheck: false });
+    name.setAttribute("aria-label", "Column name");
+    name.addEventListener("change", () => patch("attrs", aid, { name: name.value.trim() || "column" }));
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+    const type = el("select", "", { id: "type-" + aid });
+    type.setAttribute("aria-label", "Column type");
+    TYPES.forEach((t) => type.appendChild(el("option", "", { value: t, textContent: t, title: t === "blob" ? "Binary data, e.g. a photo's bytes" : "" })));
+    type.addEventListener("change", () => patch("attrs", aid, { type: type.value }));
+    const x = el("button", "icon del", { title: "Delete column", innerHTML: "&#10005;" });
+    x.addEventListener("click", () => del("attrs", aid));
+    const refWrap = el("div", "ref"); refWrap.hidden = true;
+    const ref = el("select", "", { id: "ref-" + aid });
+    ref.setAttribute("aria-label", "Foreign key references");
+    ref.addEventListener("change", () => {
+      const target = state.attrs[ref.value];
+      patch("attrs", aid, target ? { ref: ref.value, type: target.type || "int" } : { ref: ref.value });
+    });
+    refWrap.append(el("span", "", { textContent: "→" }), ref);
+    row.append(pk, fk, name, type, x, refWrap);
+    return { row, pk, fk, name, type, ref, refWrap };
+  }
+
+  // Point where the line from the card centre toward (tx,ty) leaves the card box.
+  function edgePoint(id, tx, ty) {
+    const p = posOf(id), c = cards[id];
+    const w = CARD_W, h = c ? c.root.offsetHeight : 80;
+    const cx = p.x + w / 2, cy = p.y + h / 2;
+    const dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return { x: cx, y: cy, cx, cy };
+    const s = Math.min(Math.abs((w / 2 + 6) / (dx || 1e-9)), Math.abs((h / 2 + 6) / (dy || 1e-9)));
+    return { x: cx + dx * s, y: cy + dy * s, cx, cy };
+  }
+  function centre(id) { const p = posOf(id), c = cards[id]; return { x: p.x + CARD_W / 2, y: p.y + (c ? c.root.offsetHeight : 80) / 2 }; }
+
+  // One line per (child table → parent table) pair that has FK columns. Same-table FKs get no line.
+  function fkEdges() {
+    const edges = {};
+    for (const [aid, a] of Object.entries(state.attrs)) {
+      const r = a.fk && a.ref && state.attrs[a.ref];
+      if (!r || !state.entities[a.entity] || !state.entities[r.entity] || r.entity === a.entity) continue;
+      const key = a.entity + ">" + r.entity;
+      (edges[key] = edges[key] || { child: a.entity, parent: r.entity, cols: [], refs: [] });
+      edges[key].cols.push(aid); edges[key].refs.push(a.ref);
+    }
+    for (const e of Object.values(edges)) {
+      // 1:1 when the FK columns are exactly the child's primary key and point at different parent columns.
+      const childPks = attrsOf(e.child).filter(([, a]) => a.pk).map(([id]) => id);
+      e.oneToOne = childPks.length > 0 && childPks.length === e.cols.length && e.cols.every((c) => childPks.includes(c)) && new Set(e.refs).size === e.refs.length;
+    }
+    return Object.values(edges);
+  }
+
+  function renderLinks() {
+    const NS = "http://www.w3.org/2000/svg";
+    svg.textContent = "";
+    const edges = fkEdges();
+    const hasFkLine = (x, y) => edges.some((e) => (e.child === x && e.parent === y) || (e.child === y && e.parent === x));
+    for (const e of edges) {
+      if (!cards[e.child] || !cards[e.parent]) continue;
+      const cP = centre(e.parent), cC = centre(e.child);
+      const a = edgePoint(e.parent, cC.x, cC.y), b = edgePoint(e.child, cP.x, cP.y);
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", a.x); line.setAttribute("y1", a.y); line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+      const ti = document.createElementNS(NS, "title");
+      ti.textContent = state.entities[e.child].name + " → " + state.entities[e.parent].name + " (foreign key)";
+      line.appendChild(ti);
+      svg.appendChild(line);
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      [[a, "1", 1], [b, e.oneToOne ? "1" : "N", -1]].forEach(([pt, label, dir]) => {
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("class", "end");
+        t.setAttribute("x", pt.x + ux * 14 * dir - uy * 9 - 4); t.setAttribute("y", pt.y + uy * 14 * dir + ux * 9 + 4);
+        t.textContent = label; svg.appendChild(t);
+      });
+    }
+    for (const [lid, l] of Object.entries(state.links)) {
+      if (!state.entities[l.from] || !state.entities[l.to] || !cards[l.from] || !cards[l.to]) continue;
+      if (hasFkLine(l.from, l.to)) continue; // the FK line already shows this relationship
+      const cA = centre(l.from), cB = centre(l.to);
+      const a = edgePoint(l.from, cB.x, cB.y), b = edgePoint(l.to, cA.x, cA.y);
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", a.x); line.setAttribute("y1", a.y); line.setAttribute("x2", b.x); line.setAttribute("y2", b.y);
+      svg.appendChild(line);
+      const kind = KINDS.includes(l.kind) ? l.kind : "1:N";
+      const [ea, eb] = kind.split(":");
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      [[a, ea, 1], [b, eb, -1]].forEach(([pt, label, dir]) => {
+        const t = document.createElementNS(NS, "text");
+        t.setAttribute("class", "end");
+        t.setAttribute("x", pt.x + ux * 14 * dir - uy * 9 - 4); t.setAttribute("y", pt.y + uy * 14 * dir + ux * 9 + 4);
+        t.textContent = label; svg.appendChild(t);
+      });
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const g = document.createElementNS(NS, "g"); g.setAttribute("class", "tag");
+      const r = document.createElementNS(NS, "rect");
+      r.setAttribute("x", mx - 26); r.setAttribute("y", my - 10); r.setAttribute("width", 52); r.setAttribute("height", 20); r.setAttribute("rx", 4);
+      const tx = document.createElementNS(NS, "text"); tx.setAttribute("x", mx - 20); tx.setAttribute("y", my + 4); tx.textContent = kind;
+      const xx = document.createElementNS(NS, "text"); xx.setAttribute("class", "x"); xx.setAttribute("x", mx + 13); xx.setAttribute("y", my + 4); xx.textContent = "×";
+      const ti = document.createElementNS(NS, "title"); ti.textContent = "Click to change type, × to remove";
+      g.append(ti, r, tx, xx);
+      g.addEventListener("click", (e) => {
+        const box = r.getBoundingClientRect();
+        if (e.clientX > box.left + box.width * 0.7) del("links", lid);
+        else patch("links", lid, { kind: KINDS[(KINDS.indexOf(kind) + 1) % KINDS.length] });
+      });
+      svg.appendChild(g);
+    }
+  }
+
+  // ---------- actions ----------
+  function addEntity() {
+    const st = $("stage");
+    const n = Object.keys(state.entities).length;
+    // Place it in the visible part of the canvas, whatever the zoom.
+    const x = snap(st.scrollLeft / zoom + 60 + (n % 4) * 300), y = snap(st.scrollTop / zoom + 60 + Math.floor(n / 4) % 3 * 230);
+    const id = uid();
+    put("entities", id, { name: "table_" + (n + 1), x, y, created: Date.now() });
+    put("attrs", uid(), { entity: id, name: "id", type: "int", pk: true, order: 0 });
+    setTimeout(() => { const c = cards[id]; if (c) { c.name.focus(); c.name.select(); } }, 350);
+  }
+  function addAttr(eid) {
+    const list = attrsOf(eid);
+    const order = list.length ? Math.max(...list.map(([, a]) => a.order || 0)) + 1 : 0;
+    const aid = uid();
+    put("attrs", aid, { entity: eid, name: "column_" + (list.length + 1), type: "varchar", pk: false, order });
+    setTimeout(() => { const r = cards[eid] && cards[eid].rows[aid]; if (r) { r.name.focus(); r.name.select(); } }, 350);
+  }
+  function deleteEntity(id) {
+    attrsOf(id).forEach(([aid]) => del("attrs", aid));
+    Object.entries(state.links).forEach(([lid, l]) => { if (l.from === id || l.to === id) del("links", lid); });
+    del("entities", id);
+  }
+  function setLinkMode(on) {
+    linkModeOn = on; if (!on) linkFrom = null;
+    $("linkMode").classList.toggle("on", on);
+    $("linkMode").textContent = on ? (linkFrom ? "Now pick the second table" : "Pick the first table") : "Link tables";
+    render();
+  }
+  function startLink(id) { linkFrom = id; setLinkMode(true); }
+  function finishLink(id) {
+    const from = linkFrom;
+    const dup = Object.values(state.links).some((l) => (l.from === from && l.to === id) || (l.from === id && l.to === from));
+    if (dup) toast("Those tables are already linked");
+    else { put("links", uid(), { from, to: id, kind: "1:N" }); toast("Linked. Click the label on the line to switch 1:1 / 1:N / N:1 / N:M."); }
+    setLinkMode(false);
+  }
+
+  // ---------- dragging ----------
+  let lastSent = 0;
+  function enableDrag(root, handle, id) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("input,button") || linkModeOn) return; // only left-drag moves a table
+      e.preventDefault();
+      const start = posOf(id), sx = e.clientX, sy = e.clientY;
+      localDrag = { id, x: start.x, y: start.y };
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        localDrag = { id, x: Math.max(0, start.x + (ev.clientX - sx) / zoom), y: Math.max(0, start.y + (ev.clientY - sy) / zoom) };
+        root.style.left = localDrag.x + "px"; root.style.top = localDrag.y + "px"; renderLinks();
+        const now = Date.now();
+        if (now - lastSent > 40 && ws && ws.readyState === 1) { lastSent = now; ws.send(JSON.stringify({ type: "drag", id, x: localDrag.x, y: localDrag.y })); }
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+        const fin = { x: snap(localDrag.x), y: snap(localDrag.y) };
+        state.entities[id] && Object.assign(state.entities[id], fin);
+        localDrag = null; render();
+        patch("entities", id, fin);
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "drag", id, x: fin.x, y: fin.y, done: true }));
+      };
+      handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
+    });
+  }
+
+  // ---------- SQL export ----------
+  function ident(s) { const v = String(s || "x").trim().replace(/[^A-Za-z0-9_]/g, "_"); return /^[0-9]/.test(v) ? "_" + v : v; }
+  function buildSql() {
+    const out = [];
+    const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", geography: "GEOGRAPHY(POINT, 4326)" }[t] || (t || "varchar").toUpperCase());
+    const ents = Object.entries(state.entities).sort((a, b) => (a[1].created || 0) - (b[1].created || 0));
+    const pksOf = (eid) => { const p = attrsOf(eid).filter(([, a]) => a.pk).map(([, a]) => a); return p.length ? p : [{ name: "id", type: "int" }]; };
+    // FK columns marked by hand, grouped per referenced table (so a composite FK becomes one constraint).
+    const manualFks = (eid) => {
+      const groups = {};
+      for (const [, a] of attrsOf(eid)) {
+        const r = a.fk && a.ref && state.attrs[a.ref]; if (!r || !state.entities[r.entity]) continue;
+        (groups[r.entity] = groups[r.entity] || []).push([a, r]);
+      }
+      return groups;
+    };
+    const auto = {}; const junctions = [];
+    for (const l of Object.values(state.links)) {
+      if (!state.entities[l.from] || !state.entities[l.to]) continue;
+      const kind = KINDS.includes(l.kind) ? l.kind : "1:N";
+      if (kind === "N:M") { junctions.push([l.from, l.to]); continue; }
+      // The FK goes on the "N" (many) side; for 1:1 on the second table, with UNIQUE.
+      const child = kind === "N:1" ? l.from : l.to, parent = kind === "N:1" ? l.to : l.from;
+      if (manualFks(child)[parent]) continue; // already has a hand-made FK to that table
+      (auto[child] = auto[child] || []).push({ parent, unique: kind === "1:1" });
+    }
+    for (const [eid, e] of ents) {
+      const cols = attrsOf(eid).map(([, a]) => "  " + ident(a.name) + " " + sqlType(a.type) + (a.pk ? " NOT NULL" : ""));
+      const pks = attrsOf(eid).filter(([, a]) => a.pk).map(([, a]) => ident(a.name));
+      const cons = [];
+      if (pks.length) cons.push("  PRIMARY KEY (" + pks.join(", ") + ")");
+      for (const [pid, pairs] of Object.entries(manualFks(eid))) {
+        const T = ident(state.entities[pid].name);
+        // One combined constraint only when the columns together cover the target's composite key (each key column once).
+        const targetPks = attrsOf(pid).filter(([, a]) => a.pk).map(([id2]) => id2);
+        const refIds = pairs.map(([, r]) => Object.keys(state.attrs).find((k) => state.attrs[k] === r));
+        const composite = pairs.length > 1 && targetPks.length === pairs.length && new Set(refIds).size === pairs.length && refIds.every((r) => targetPks.includes(r));
+        if (composite) cons.push("  FOREIGN KEY (" + pairs.map(([a]) => ident(a.name)).join(", ") + ") REFERENCES " + T + "(" + pairs.map(([, r]) => ident(r.name)).join(", ") + ")");
+        else pairs.forEach(([a, r]) => cons.push("  FOREIGN KEY (" + ident(a.name) + ") REFERENCES " + T + "(" + ident(r.name) + ")"));
+      }
+      (auto[eid] || []).forEach(({ parent, unique }) => {
+        const P = state.entities[parent], keys = pksOf(parent);
+        const names = keys.map((k) => ident(P.name) + "_" + ident(k.name));
+        keys.forEach((k, i) => cols.push("  " + names[i] + " " + sqlType(k.type)));
+        cons.push("  FOREIGN KEY (" + names.join(", ") + ") REFERENCES " + ident(P.name) + "(" + keys.map((k) => ident(k.name)).join(", ") + ")");
+        if (unique) cons.push("  UNIQUE (" + names.join(", ") + ")");
+      });
+      out.push("CREATE TABLE " + ident(e.name) + " (\n" + cols.concat(cons).join(",\n") + "\n);");
+    }
+    for (const [a, b] of junctions) {
+      const A = state.entities[a], B = state.entities[b], ka = pksOf(a), kb = pksOf(b);
+      const na = ka.map((k) => ident(A.name) + "_" + ident(k.name)), nb = kb.map((k) => ident(B.name) + "_" + ident(k.name));
+      const lines = ka.map((k, i) => "  " + na[i] + " " + sqlType(k.type) + " NOT NULL").concat(kb.map((k, i) => "  " + nb[i] + " " + sqlType(k.type) + " NOT NULL"));
+      lines.push("  PRIMARY KEY (" + na.concat(nb).join(", ") + ")");
+      lines.push("  FOREIGN KEY (" + na.join(", ") + ") REFERENCES " + ident(A.name) + "(" + ka.map((k) => ident(k.name)).join(", ") + ")");
+      lines.push("  FOREIGN KEY (" + nb.join(", ") + ") REFERENCES " + ident(B.name) + "(" + kb.map((k) => ident(k.name)).join(", ") + ")");
+      out.push("CREATE TABLE " + ident(A.name) + "_" + ident(B.name) + " (\n" + lines.join(",\n") + "\n);");
+    }
+    return out.join("\n\n") || "-- Add a table first";
+  }
+
+  // ---------- zoom and pan (per viewer; not shared) ----------
+  const stage = $("stage"), sizer = $("sizer");
+  const CANVAS_W = 3000, CANVAS_H = 2400, ZMIN = 0.2, ZMAX = 2;
+  function setZoom(z, clientX, clientY) {
+    z = Math.min(ZMAX, Math.max(ZMIN, z));
+    const r = stage.getBoundingClientRect();
+    const ax = clientX == null ? r.width / 2 : clientX - r.left, ay = clientY == null ? r.height / 2 : clientY - r.top;
+    const cx = (stage.scrollLeft + ax) / zoom, cy = (stage.scrollTop + ay) / zoom; // canvas point under the anchor
+    zoom = z;
+    canvas.style.transform = "scale(" + z + ")";
+    sizer.style.width = CANVAS_W * z + "px"; sizer.style.height = CANVAS_H * z + "px";
+    stage.scrollLeft = cx * z - ax; stage.scrollTop = cy * z - ay;  // keep that point under the anchor
+    $("zoomPct").textContent = Math.round(z * 100) + "%";
+  }
+  function fitAll() {
+    const ids = Object.keys(cards);
+    if (!ids.length) return setZoom(1);
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const id of ids) { const p = posOf(id), h = cards[id].root.offsetHeight; x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x + CARD_W); y2 = Math.max(y2, p.y + h); }
+    const pad = 40, r = stage.getBoundingClientRect();
+    const z = Math.min(ZMAX, Math.max(ZMIN, Math.min(r.width / (x2 - x1 + pad * 2), r.height / (y2 - y1 + pad * 2))));
+    setZoom(z);
+    stage.scrollLeft = (x1 - pad) * z - Math.max(0, (r.width - (x2 - x1 + pad * 2) * z) / 2);
+    stage.scrollTop = (y1 - pad) * z;
+  }
+  // Mouse wheel zooms around the mouse (so you zoom into the part you point at).
+  // Trackpad two-finger scrolling still pans; trackpad pinch (ctrlKey) zooms; Shift + wheel scrolls sideways.
+  stage.addEventListener("wheel", (e) => {
+    if (e.shiftKey) return;
+    const pinch = e.ctrlKey || e.metaKey;
+    const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY));
+    if (!pinch && !mouseWheel) return; // trackpad scroll: let it pan normally
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    setZoom(zoom * Math.exp(-dy * (pinch ? 0.01 : 0.0015)), e.clientX, e.clientY);
+  }, { passive: false });
+  // Right-click never opens the browser menu on the board; right-drag pans instead.
+  // (On a text field, a plain right-click still shows copy/paste; a right-drag pans.)
+  let panMoved = false;
+  stage.addEventListener("contextmenu", (e) => { if (panMoved || !e.target.closest("input,select,textarea")) e.preventDefault(); });
+  $("zoomIn").addEventListener("click", () => setZoom(zoom * 1.2));
+  $("zoomOut").addEventListener("click", () => setZoom(zoom / 1.2));
+  $("zoomPct").addEventListener("click", () => setZoom(1));
+  $("zoomFit").addEventListener("click", fitAll);
+  // Pan: right-drag or middle-drag anywhere (even over a table), or left-drag on empty space.
+  stage.addEventListener("pointerdown", (e) => {
+    const empty = e.target === stage || e.target === sizer || e.target === canvas || e.target === svg || e.target === $("empty");
+    if (!(e.button === 2 || e.button === 1 || (e.button === 0 && empty && !linkModeOn))) return;
+    if (e.button !== 0) e.preventDefault();
+    else if (empty) e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, sl = stage.scrollLeft, st = stage.scrollTop;
+    panMoved = false;
+    stage.classList.add("panning");
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* keep panning without capture */ }
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) panMoved = true;
+      stage.scrollLeft = sl - (ev.clientX - sx); stage.scrollTop = st - (ev.clientY - sy);
+    };
+    const up = () => { stage.classList.remove("panning"); stage.removeEventListener("pointermove", move); stage.removeEventListener("pointerup", up); stage.removeEventListener("pointercancel", up); };
+    stage.addEventListener("pointermove", move); stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  });
+  setZoom(1);
+
+  // ---------- wiring ----------
+  $("addEntity").addEventListener("click", addEntity);
+  $("linkMode").addEventListener("click", () => setLinkMode(!linkModeOn));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && linkModeOn) setLinkMode(false); });
+  $("exportSql").addEventListener("click", () => { $("sqlOut").textContent = buildSql(); $("sqlDlg").showModal(); });
+  $("sqlClose").addEventListener("click", () => $("sqlDlg").close());
+  $("sqlCopy").addEventListener("click", () => {
+    const text = $("sqlOut").textContent;
+    navigator.clipboard.writeText(text).then(() => toast("Copied"), () => {
+      const r = document.createRange(); r.selectNodeContents($("sqlOut")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy");
+    });
+  });
+  render();
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    ws = new WebSocket(proto + location.host);
+    $("status").textContent = "connecting…";
+    ws.onopen = () => { $("status").textContent = "live"; $("notice").hidden = true; };
+    ws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "init") {
+        state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {};
+        render();
+        if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema
+      } else if (msg.type === "op" && state[msg.col]) {
+        if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
+        if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
+        render();
+      } else if (msg.type === "drag") {
+        if (msg.done) delete remoteDrag[msg.id]; else remoteDrag[msg.id] = { x: msg.x, y: msg.y };
+        if (state.entities[msg.id]) { renderCard(msg.id); renderLinks(); }
+      } else if (msg.type === "peers") {
+        const others = Math.max(0, msg.count - 1);
+        $("people").hidden = false;
+        $("peopleText").textContent = others ? "You + " + others + (others === 1 ? " other" : " others") + " here" : "Only you here";
+      }
+    };
+    ws.onclose = () => {
+      $("status").textContent = "offline";
+      $("people").hidden = true;
+      showNotice("Lost connection to the server. Retrying…");
+      setTimeout(connect, 1500);
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

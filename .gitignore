@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# local board data and backups (the real board lives in Supabase)
+schema.json
+schema.backup-*.json
