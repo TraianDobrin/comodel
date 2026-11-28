@@ -8,3 +8,6 @@ create table if not exists public.boards (
 
 -- Row level security on, with no policies: the public anon key can't touch this table.
 alter table public.boards enable row level security;
+
+-- And no table permissions for the public API roles at all: only the server's key can use it.
+revoke all on table public.boards from anon, authenticated;
