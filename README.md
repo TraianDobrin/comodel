@@ -5,6 +5,9 @@ Live at **https://comodel.app**. Design a database schema together in real time 
 ## Accounts
 - Sign in with email and password (Supabase Auth) at `/login`; create an account there too. Forgot password sends a reset link.
 - Everyone must sign in to open canvases or use the API.
+- **Continue with Google** appears on the sign-in page once Google is turned on in Supabase
+  (Authentication -> Sign In / Providers -> Google, with a Client ID and secret from Google Cloud). New Google accounts
+  get their Google name and photo link on their profile; an existing account with the same email gets Google added to it.
 
 ## Who can open a canvas
 Each canvas has its own people, each with a role:

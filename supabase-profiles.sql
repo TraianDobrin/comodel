@@ -1,4 +1,4 @@
--- Profiles for Schema Board accounts. Applied to the Schema Board Supabase project on 2026-11-29.
+-- Profiles for Comodel accounts. Applied to the Comodel Supabase project on 2026-11-29.
 -- One profile per account, created automatically when someone signs up.
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -17,7 +17,9 @@ create policy "profiles are visible to signed-in users" on public.profiles
 create policy "people update their own profile" on public.profiles
   for update to authenticated using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
--- Create the profile on sign-up: name from the sign-up form, else the part of the email before @; a random color.
+-- Create the profile on sign-up: name from the sign-up form, else the name Google gives (full_name / name),
+-- else the part of the email before @; a random color; Google's photo link in avatar_url.
+-- (Updated for Google sign-in on 2026-11-29, migration profile_name_from_google.)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -25,11 +27,17 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, display_name, color)
+  insert into public.profiles (id, display_name, color, avatar_url)
   values (
     new.id,
-    left(coalesce(nullif(trim(new.raw_user_meta_data->>'display_name'), ''), split_part(new.email, '@', 1), 'New user'), 60),
-    (array['#0d7480','#b86a00','#7a4fd1','#c2410c','#2f7d32','#b3261e','#1d6fb8','#a21caf'])[1 + floor(random() * 8)::int]
+    left(coalesce(
+      nullif(trim(new.raw_user_meta_data->>'display_name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'name'), ''),
+      split_part(new.email, '@', 1),
+      'New user'), 60),
+    (array['#0d7480','#b86a00','#7a4fd1','#c2410c','#2f7d32','#b3261e','#1d6fb8','#a21caf'])[1 + floor(random() * 8)::int],
+    nullif(coalesce(new.raw_user_meta_data->>'avatar_url', new.raw_user_meta_data->>'picture'), '')
   );
   return new;
 end;
