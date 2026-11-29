@@ -26,7 +26,10 @@ Each canvas has its own people, each with a role:
   needs sign-in. Stored on the canvas itself (`link` in the `boards` row), so no extra table.
 - People who aren't on a canvas can't see it: it's not in their list, and its link shows "You don't have access"
   with a **Request access** button. Admins see requests under **Share** and approve them with a role (or deny).
-- Admins can also invite by email; the invite turns into access when that person signs in (or signs up) with that email.
+- **Invite people** (Share): type a name or email. Suggestions are only people you already share a canvas with
+  (never a search of all accounts, so nobody can find out who has an account); picking one gives access right away.
+  Any other email (paste several at once, separated by commas) becomes an invite that turns into access when that
+  person signs in or signs up with it. The lookup is the private database function in `supabase-collaborators.sql`.
 - Stored in Supabase tables `canvas_members`, `canvas_invites`, `canvas_requests` (only the server can read them);
   locally in `boards/access.json`. The server checks the role for every change, not just the screen.
 - Each account has a profile (`profiles` table, created automatically on sign-up, see `supabase-profiles.sql`):

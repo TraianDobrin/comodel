@@ -116,6 +116,13 @@ const supaAccess = supabase && {
   async addRequest(canvas, uid) { await supabase("POST", "canvas_requests?on_conflict=canvas_id,user_id", { canvas_id: canvas, user_id: uid }, "resolution=ignore-duplicates,return=minimal"); },
   async removeRequest(canvas, uid) { await supabase("DELETE", `canvas_requests?canvas_id=eq.${encodeURIComponent(canvas)}&user_id=eq.${uid}`, undefined, "return=minimal"); },
   async profiles(ids) { if (!ids.length) return {}; const rows = await supabase("GET", `profiles?id=in.${encodeURIComponent(inList(ids))}&select=id,display_name,color`); return Object.fromEntries(rows.map((p) => [p.id, { name: p.display_name, color: p.color }])); },
+  // people who share at least one canvas with uid (see supabase-collaborators.sql)
+  async collaborators(uid, q, limit) { return (await supabase("POST", "rpc/find_collaborators", { p_user: uid, p_query: q, p_limit: limit })) || []; },
+  async shareACanvas(a, b) {
+    const mine = (await this.memberships(a)).map((m) => m.canvas);
+    if (!mine.length) return false;
+    return (await supabase("GET", `canvas_members?user_id=eq.${b}&canvas_id=in.${encodeURIComponent(inList(mine))}&select=canvas_id&limit=1`)).length > 0;
+  },
 };
 // Local-file version (same behaviour), kept in BOARDS_DIR/access.json.
 const fileAccess = (() => {
@@ -138,6 +145,8 @@ const fileAccess = (() => {
     async removeRequest(c, uid) { await edit((a) => { if (a.requests[c]) delete a.requests[c][uid]; }); },
     async profiles(ids) { return Object.fromEntries(ids.map((id) => [id, profileCache.get(id) || { name: "Someone", color: "#0d7480" }])); },
     async removeCanvas(c) { await edit((a) => { delete a.members[c]; delete a.invites[c]; delete a.requests[c]; }); },
+    async collaborators() { return []; },
+    async shareACanvas(a, b) { return Object.values(read().members).some((m) => m[a] && m[b]); },
   };
 })();
 const access = supaAccess || fileAccess;
@@ -514,7 +523,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
   }
 
-  const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request)?$/);
+  const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request|\/people)?$/);
   if (m) {
     const id = m[1], sub = m[2] || "";
     const user = await requireUser(req, res); if (!user) return;
@@ -551,6 +560,23 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return fail(res, e, "Couldn't send the request."); }
     }
 
+    // Invite suggestions (admins): people you already work with on other canvases, matched by name or email.
+    // Never a search of all accounts, so it can't be used to find out who has an account.
+    if (sub === "/people" && req.method === "GET") {
+      if (!AUTH) return sendJson(res, 200, { people: [] });
+      if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can invite people." });
+      const q = String(url.searchParams.get("q") || "").trim().slice(0, 100).replace(/[%_\\*(),]/g, "");
+      try {
+        const [list, members] = await Promise.all([access.collaborators(user.id, q, 12), access.members(id)]);
+        const on = new Set(members.map((x) => x.id));
+        return sendJson(res, 200, { people: list.filter((p) => !on.has(p.id)).slice(0, 8).map((p) => ({
+          id: p.id, email: p.email, name: p.display_name || String(p.email || "").split("@")[0],
+          color: /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480",
+          avatar: /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s"'<>]{1,1000}$/i.test(p.avatar_url || "") ? p.avatar_url : null,
+        })) });
+      } catch (e) { return fail(res, e, "Couldn't look up people."); }
+    }
+
     // Sharing: see and change who has access (admins only).
     if (sub === "/access") {
       if (!AUTH) return sendJson(res, 400, { error: "Accounts are off." });
@@ -580,6 +606,13 @@ const server = http.createServer(async (req, res) => {
               if (!validEmail(email)) return sendJson(res, 400, { error: "That doesn't look like an email address." });
               if (!r) return sendJson(res, 400, { error: "Pick a role." });
               await access.setInvite(id, email, r, user.id);
+              break;
+            }
+            case "add": {                // someone from the suggestions: joins right away
+              if (!validUuid(body.userId) || !r) return sendJson(res, 400, { error: "Pick a person and a role." });
+              if (members.some((x) => x.id === body.userId)) return sendJson(res, 400, { error: "They're already on this canvas." });
+              if (!(await access.shareACanvas(user.id, body.userId))) return sendJson(res, 403, { error: "You can only add people you already work with. Invite others by email." });
+              await access.setMember(id, body.userId, r, user.id); await access.removeRequest(id, body.userId);
               break;
             }
             case "link": {               // anyone with the link: none / view / edit

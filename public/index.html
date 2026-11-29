@@ -277,6 +277,21 @@ body.readonly .empty { display: none; }
 .shareitem .linkbtn:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .inviteform { display: flex; gap: 6px; flex-wrap: wrap; }
 .inviteform input { flex: 1; min-width: 180px; }
+.ichips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ichip { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-soft); color: var(--ink); border-radius: 999px; padding: 3px 4px 3px 4px; font-size: 12.5px; max-width: 100%; }
+.ichip > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+.ichip .av, .isug .av { width: 22px; height: 22px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 9.5px; font-weight: 600; flex: none; }
+.ichip .av { width: 20px; height: 20px; font-size: 9px; }
+.ichip-x { border: 0; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; padding: 0; }
+.ichip-x:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.isugs { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; max-height: 240px; overflow: auto; }
+.isug-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 4px 8px; }
+.isug { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.isug:hover, .isug.on { background: var(--accent-soft); }
+.isug-ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--muted); font-weight: 600; flex: none; }
+.isug-who { display: flex; flex-direction: column; min-width: 0; }
+.isug-who b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isug-who small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .linkaccess { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .linkaccess .globe { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--muted); flex: none; }
 .linkaccess.open .globe { background: var(--accent-soft); color: var(--accent); }
@@ -378,12 +393,14 @@ body.guest #canvasesBtn { display: none; }
   <section id="reqSection" hidden><h4>Asking for access</h4><div class="sharelist" id="reqList"></div></section>
   <section><h4>People</h4><div class="sharelist" id="memberList"></div></section>
   <section>
-    <h4>Invite by email</h4>
-    <form class="inviteform" id="inviteForm">
-      <input id="inviteEmail" type="email" placeholder="name@example.com" required aria-label="Email to invite">
+    <h4>Invite people</h4>
+    <div class="ichips" id="inviteChips" hidden></div>
+    <form class="inviteform" id="inviteForm" autocomplete="off">
+      <input id="inviteEmail" type="text" placeholder="Name or email (several: separate with commas)" aria-label="Name or email to invite" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="inviteSug" spellcheck="false">
       <select id="inviteRole" aria-label="Role"><option value="view">Can view</option><option value="edit" selected>Can edit</option><option value="admin">Admin</option></select>
-      <button class="btn primary" type="submit">Invite</button>
+      <button class="btn primary" id="inviteBtn" type="submit">Invite</button>
     </form>
+    <div class="isugs" id="inviteSug" role="listbox" aria-label="Suggestions" hidden></div>
     <div class="sharelist" id="inviteList"></div>
   </section>
   <div class="sharemsg" id="shareMsg" role="status"></div>
@@ -767,8 +784,9 @@ body.guest #canvasesBtn { display: none; }
     const r = c && c.rows[aid];
     return p.y + (r ? r.row.offsetTop + 14 : 20);
   }
-  function drawRelationship(NS, rel) {
-    if (!cards[rel.child] || !cards[rel.parent]) return;
+  // Where a relationship's line starts and ends (canvas coordinates) and which side of each card it uses.
+  function relGeometry(rel) {
+    if (!cards[rel.child] || !cards[rel.parent]) return null;
     const pc = posOf(rel.child), pp = posOf(rel.parent);
     const yc = rowY(rel.child, rel.cols[0]), yp = rowY(rel.parent, rel.refs[0]);
     const ccx = pc.x + CARD_W / 2, pcx = pp.x + CARD_W / 2;
@@ -776,47 +794,96 @@ body.guest #canvasesBtn { display: none; }
     let sc, sp;
     if (Math.abs(ccx - pcx) > CARD_W * 0.8) { sc = ccx < pcx ? 1 : -1; sp = -sc; } else { sc = 1; sp = 1; }
     const x1 = pc.x + (sc > 0 ? CARD_W : 0) + sc * 2, x2 = pp.x + (sp > 0 ? CARD_W : 0) + sp * 2;
-    const k = Math.max(60, Math.abs(x2 - x1) * 0.45);
-    const d = `M${x1},${yc} C${x1 + sc * k},${yc} ${x2 + sp * k},${yp} ${x2},${yp}`;
-    const g = document.createElementNS(NS, "g"); g.setAttribute("class", "rel");
-    const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", d); hit.setAttribute("class", "hit");
-    const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); path.setAttribute("class", "curve");
-    const cn = state.entities[rel.child].name, pn = state.entities[rel.parent].name;
     // optional relationship: every FK column of it may be empty (NULL) -> "zero or one" at the parent end
     const optional = rel.cols.every((c) => state.attrs[c] && !state.attrs[c].notnull && !state.attrs[c].pk);
-    const ti = document.createElementNS(NS, "title");
-    ti.textContent = rel.cols.map((c) => cn + "." + state.attrs[c].name).join(", ") + "  →  " + rel.refs.map((r) => pn + "." + state.attrs[r].name).join(", ") + (rel.one ? "   (one-to-one)" : "   (many-to-one)") + (optional ? ", optional" : "");
-    g.append(ti, hit, path);
-    // Ends: parent side = "one" (a bar); child side = "many" (crow's foot) or "one" (a bar).
-    const mark = (x, y, s, many) => {
-      const p = document.createElementNS(NS, "path");
-      p.setAttribute("class", "mark");
-      p.setAttribute("d", many
-        ? `M${x + s * 14},${y} L${x},${y - 7} M${x + s * 14},${y} L${x},${y} M${x + s * 14},${y} L${x},${y + 7} M${x + s * 18},${y - 7} L${x + s * 18},${y + 7}`
-        : `M${x + s * 9},${y - 7} L${x + s * 9},${y + 7} M${x + s * 14},${y - 7} L${x + s * 14},${y + 7}`);
-      g.appendChild(p);
-    };
-    mark(x1, yc, sc, !rel.one);
-    if (optional) { // zero or one: a circle, then a bar
-      const ci = document.createElementNS(NS, "circle");
-      ci.setAttribute("class", "mark"); ci.setAttribute("cx", x2 + sp * 15); ci.setAttribute("cy", yp); ci.setAttribute("r", 4);
-      const bar = document.createElementNS(NS, "path"); bar.setAttribute("class", "mark"); bar.setAttribute("d", `M${x2 + sp * 7},${yp - 7} L${x2 + sp * 7},${yp + 7}`);
-      g.append(bar, ci);
-    } else mark(x2, yp, sp, false);
-    // Cardinality as text too: "N" (or "1") at the child end, "1" at the parent end.
-    const label = (x, y, s, text) => {
+    return { rel, x1, yc, sc, x2, yp, sp, yEnd: yp, optional };
+  }
+  // End marks: "many" = crow's foot, "one" = two bars, "optional" = a bar and a circle (zero or one).
+  function endMark(NS, parent, x, y, s, kind) {
+    if (kind === "optional") {
+      const bar = document.createElementNS(NS, "path"); bar.setAttribute("class", "mark"); bar.setAttribute("d", `M${x + s * 7},${y - 7} L${x + s * 7},${y + 7}`);
+      const ci = document.createElementNS(NS, "circle"); ci.setAttribute("class", "mark"); ci.setAttribute("cx", x + s * 15); ci.setAttribute("cy", y); ci.setAttribute("r", 4);
+      parent.append(bar, ci); return;
+    }
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", "mark");
+    p.setAttribute("d", kind === "many"
+      ? `M${x + s * 14},${y} L${x},${y - 7} M${x + s * 14},${y} L${x},${y} M${x + s * 14},${y} L${x},${y + 7} M${x + s * 18},${y - 7} L${x + s * 18},${y + 7}`
+      : `M${x + s * 9},${y - 7} L${x + s * 9},${y + 7} M${x + s * 14},${y - 7} L${x + s * 14},${y + 7}`);
+    parent.appendChild(p);
+  }
+  // Cardinality labels ("1", "N", "0..1") placed so they never sit on top of each other: each tries above the line,
+  // below it, then further out, and takes the first free spot. The same text at the same spot is drawn once.
+  function labelPlacer(NS) {
+    const placed = [];
+    const box = (x, y, text) => { const w = text.length * 7.6 + 6; return [x - w / 2, y - 12, x + w / 2, y + 3]; };
+    const hits = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    return (parent, x, y, s, text) => {
+      const tries = [[28, -7], [28, 17], [48, -7], [48, 17], [68, -7], [68, 17], [88, -7]];
+      let pick = null;
+      for (const [dx, dy] of tries) {
+        const px = x + s * dx, py = y + dy, b = box(px, py, text);
+        if (placed.some((q) => q.text === text && Math.abs(q.x - px) < 3 && Math.abs(q.y - py) < 3)) return; // already there
+        if (!placed.some((q) => hits(q.b, b))) { pick = { x: px, y: py, b, text }; break; }
+      }
+      if (!pick) { const px = x + s * 28, py = y - 7; pick = { x: px, y: py, b: box(px, py, text), text }; }
+      placed.push(pick);
       const t = document.createElementNS(NS, "text");
       t.setAttribute("class", "card-lbl");
-      t.setAttribute("x", x + s * 28); t.setAttribute("y", y - 7);
+      t.setAttribute("x", pick.x); t.setAttribute("y", pick.y);
       t.setAttribute("text-anchor", "middle");
-      t.textContent = text; g.appendChild(t);
+      t.textContent = text; parent.appendChild(t);
     };
-    label(x1, yc, sc, rel.one ? "1" : "N"); label(x2, yp, sp, optional ? "0..1" : "1");
-    // Hover: highlight the line and the two column rows it joins.
-    const rows = () => [...rel.cols.map((c) => cards[rel.child]?.rows[c]?.row), ...rel.refs.map((r) => cards[rel.parent]?.rows[r]?.row)].filter(Boolean);
-    g.addEventListener("pointerenter", () => { g.classList.add("hot"); rows().forEach((r) => r.classList.add("hot")); });
-    g.addEventListener("pointerleave", () => { g.classList.remove("hot"); rows().forEach((r) => r.classList.remove("hot")); });
-    svg.appendChild(g);
+  }
+  // All FK lines. Lines that end on the same column (same side) fan into one shared end mark and label.
+  function drawRelationships(NS, rels) {
+    const geos = rels.map(relGeometry).filter(Boolean);
+    const groups = {};
+    for (const g of geos) (groups[g.rel.parent + "|" + g.rel.refs[0] + "|" + g.sp] = groups[g.rel.parent + "|" + g.rel.refs[0] + "|" + g.sp] || []).push(g);
+    for (const list of Object.values(groups)) {
+      // spread the lines a little inside the row, in the order of where they come from, so they don't cross at the end
+      list.sort((a, b) => a.yc - b.yc || a.x1 - b.x1);
+      const n = list.length, step = n > 1 ? Math.min(5, 12 / (n - 1)) : 0;
+      list.forEach((g, i) => { g.yEnd = g.yp + (i - (n - 1) / 2) * step; });
+    }
+    const place = labelPlacer(NS);
+    const relG = new Map();
+    // the lines, with the "many"/"one" mark at the child end
+    for (const geo of geos) {
+      const { rel, x1, yc, sc, x2, yEnd, sp, optional } = geo;
+      const k = Math.max(60, Math.abs(x2 - x1) * 0.45);
+      const endX = x2 + sp * 18; // lines meet the shared end mark just outside the card
+      const d = `M${x1},${yc} C${x1 + sc * k},${yc} ${x2 + sp * k},${yEnd} ${endX},${yEnd} L${x2},${geo.yp}`;
+      const g = document.createElementNS(NS, "g"); g.setAttribute("class", "rel");
+      const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", d); hit.setAttribute("class", "hit");
+      const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); path.setAttribute("class", "curve");
+      const cn = state.entities[rel.child].name, pn = state.entities[rel.parent].name;
+      const ti = document.createElementNS(NS, "title");
+      ti.textContent = rel.cols.map((c) => cn + "." + state.attrs[c].name).join(", ") + "  →  " + rel.refs.map((r) => pn + "." + state.attrs[r].name).join(", ") + (rel.one ? "   (one-to-one)" : "   (many-to-one)") + (optional ? ", optional" : "");
+      g.append(ti, hit, path);
+      endMark(NS, g, x1, yc, sc, rel.one ? "one" : "many");
+      svg.appendChild(g); relG.set(geo, g);
+    }
+    // one end mark + label per shared parent end; mixed required/optional lines show both labels
+    for (const list of Object.values(groups)) {
+      const { x2, yp, sp } = list[0];
+      const eg = document.createElementNS(NS, "g"); eg.setAttribute("class", "rel");
+      const allOptional = list.every((g) => g.optional), anyOptional = list.some((g) => g.optional);
+      endMark(NS, eg, x2, yp, sp, allOptional ? "optional" : "one");
+      svg.appendChild(eg);
+      if (!allOptional) place(eg, x2, yp, sp, "1");
+      if (anyOptional) place(eg, x2, yp, sp, "0..1");
+      list.forEach((geo) => { geo.endG = eg; });
+    }
+    // child-end labels after the shared ones, so they move out of their way
+    for (const geo of geos) place(relG.get(geo), geo.x1, geo.yc, geo.sc, geo.rel.one ? "1" : "N");
+    // Hover: highlight the line, its shared end, and the two column rows it joins.
+    for (const geo of geos) {
+      const g = relG.get(geo), rel = geo.rel;
+      const rows = () => [...rel.cols.map((c) => cards[rel.child]?.rows[c]?.row), ...rel.refs.map((r) => cards[rel.parent]?.rows[r]?.row)].filter(Boolean);
+      g.addEventListener("pointerenter", () => { g.classList.add("hot"); geo.endG.classList.add("hot"); rows().forEach((r) => r.classList.add("hot")); });
+      g.addEventListener("pointerleave", () => { g.classList.remove("hot"); geo.endG.classList.remove("hot"); rows().forEach((r) => r.classList.remove("hot")); });
+    }
   }
 
   function renderLinks() {
@@ -825,7 +892,7 @@ body.guest #canvasesBtn { display: none; }
     const edges = fkEdges();
     const hasFkLine = (x, y) => edges.some((e) => (e.child === x && e.parent === y) || (e.child === y && e.parent === x));
     // One curve per foreign key, from the FK column's row to the referenced column's row, with crow's-foot ends.
-    for (const rel of fkRelationships(edges)) drawRelationship(NS, rel);
+    drawRelationships(NS, fkRelationships(edges));
     for (const [lid, l] of Object.entries(state.links)) {
       if (!state.entities[l.from] || !state.entities[l.to] || !cards[l.from] || !cards[l.to]) continue;
       if (hasFkLine(l.from, l.to)) continue; // the FK line already shows this relationship
@@ -1561,11 +1628,136 @@ body.guest #canvasesBtn { display: none; }
     const t = $("shareUrl").textContent;
     navigator.clipboard.writeText(t).then(() => shareMsg("Link copied."), () => { const r = document.createRange(); r.selectNodeContents($("shareUrl")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); shareMsg("Press Ctrl+C to copy."); });
   });
-  $("inviteForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const email = $("inviteEmail").value.trim();
-    shareAction({ action: "invite", email, role: $("inviteRole").value }, "Invited " + email + ".").then(() => { $("inviteEmail").value = ""; });
+  // ---------- invite: type a name or email; suggestions are people you already work with ----------
+  // Picked people and typed emails become chips; Invite adds everyone at once. People from the suggestions get
+  // access straight away; other emails become invites that turn into access when that person signs in.
+  const peopleUrl = (q) => "/api/boards/" + encodeURIComponent(BOARD || "main") + "/people?q=" + encodeURIComponent(q);
+  const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+  let picks = [];          // { kind: "person", id, name, email, color, avatar } | { kind: "email", email }
+  let sugs = [], sugActive = -1, sugTimer = null, sugSeq = 0;
+  const inp = $("inviteEmail"), sugBox = $("inviteSug"), chipBox = $("inviteChips");
+  const picked = (email) => picks.some((p) => p.email.toLowerCase() === String(email).toLowerCase());
+  function renderChips() {
+    chipBox.textContent = "";
+    picks.forEach((p, i) => {
+      const c = el("span", "ichip");
+      if (p.kind === "person") c.appendChild(avatar(p));
+      c.appendChild(el("span", "", { textContent: p.kind === "person" ? p.name : p.email, title: p.email }));
+      const x = el("button", "ichip-x", { type: "button", textContent: "×", title: "Remove" });
+      x.setAttribute("aria-label", "Remove " + (p.name || p.email));
+      x.addEventListener("click", () => { picks.splice(i, 1); renderChips(); inp.focus(); });
+      c.appendChild(x); chipBox.appendChild(c);
+    });
+    chipBox.hidden = !picks.length;
+    $("inviteBtn").textContent = picks.length > 1 ? "Invite " + picks.length : "Invite";
+  }
+  function addEmails(text) {
+    const bad = [];
+    for (const part of String(text).split(/[\s,;]+/).filter(Boolean)) {
+      if (!EMAIL.test(part)) { bad.push(part); continue; }
+      if (!picked(part)) {
+        const known = sugs.find((s) => s.email.toLowerCase() === part.toLowerCase()); // someone you work with: add as a person
+        picks.push(known ? { kind: "person", ...known } : { kind: "email", email: part.toLowerCase() });
+      }
+    }
+    renderChips();
+    return bad;
+  }
+  function renderSugs(q) {
+    sugBox.textContent = "";
+    const list = sugs.filter((s) => !picked(s.email));
+    const typedEmail = EMAIL.test(q) && !picked(q) && !list.some((s) => s.email.toLowerCase() === q.toLowerCase());
+    const items = list.map((s) => ({ kind: "person", s }));
+    if (typedEmail) items.unshift({ kind: "email", email: q });
+    if (!items.length) { sugBox.hidden = true; inp.setAttribute("aria-expanded", "false"); sugActive = -1; return; }
+    if (!q && list.length) sugBox.appendChild(el("div", "isug-head", { textContent: "People you work with" }));
+    items.forEach((it, i) => {
+      const row = el("div", "isug" + (i === sugActive ? " on" : ""), { id: "isug-" + i });
+      row.setAttribute("role", "option");
+      if (it.kind === "email") {
+        row.append(el("span", "isug-ic", { textContent: "@" }), el("span", "isug-who", { innerHTML: "" }));
+        row.lastChild.append(el("b", "", { textContent: "Invite " + it.email }), el("small", "", { textContent: "They'll join when they sign in with this email" }));
+      } else {
+        const who = el("span", "isug-who");
+        who.append(el("b", "", { textContent: it.s.name }), el("small", "", { textContent: it.s.email }));
+        row.append(avatar(it.s), who);
+      }
+      row.addEventListener("pointerdown", (e) => { e.preventDefault(); choose(it); });
+      sugBox.appendChild(row);
+    });
+    sugBox.hidden = false; inp.setAttribute("aria-expanded", "true");
+    if (sugActive >= 0) inp.setAttribute("aria-activedescendant", "isug-" + sugActive); else inp.removeAttribute("aria-activedescendant");
+    sugBox._items = items;
+  }
+  function choose(it) {
+    if (it.kind === "email") addEmails(it.email);
+    else if (!picked(it.s.email)) { picks.push({ kind: "person", ...it.s }); renderChips(); }
+    inp.value = ""; sugActive = -1; lookup("");
+    inp.focus();
+  }
+  function lookup(q) {
+    clearTimeout(sugTimer);
+    sugTimer = setTimeout(async () => {
+      const seq = ++sugSeq;
+      try {
+        const r = await SBAuth.authFetch(peopleUrl(EMAIL.test(q) ? q : q.replace(/[\s,;]+$/, "")));
+        const j = await r.json();
+        if (seq !== sugSeq) return; // an answer to an older search
+        sugs = r.ok && Array.isArray(j.people) ? j.people : [];
+      } catch (e) { sugs = []; }
+      sugActive = -1;
+      if (document.activeElement === inp) renderSugs(inp.value.trim());
+    }, q ? 180 : 0);
+  }
+  inp.addEventListener("input", () => {
+    const v = inp.value;
+    if (/[,;\s]$/.test(v) && EMAIL.test(v.trim().replace(/[,;]$/, ""))) { addEmails(v); inp.value = ""; } // "a@b.com," -> chip
+    lookup(inp.value.trim());
   });
+  inp.addEventListener("focus", () => lookup(inp.value.trim()));
+  inp.addEventListener("blur", () => setTimeout(() => { sugBox.hidden = true; inp.setAttribute("aria-expanded", "false"); }, 120));
+  inp.addEventListener("paste", (e) => {
+    const t = (e.clipboardData || window.clipboardData).getData("text");
+    if (/[\s,;]/.test(t.trim())) { e.preventDefault(); const bad = addEmails(t); inp.value = bad.join(" "); if (bad.length) shareMsg("These aren't email addresses: " + bad.join(", "), true); }
+  });
+  inp.addEventListener("keydown", (e) => {
+    const items = (!sugBox.hidden && sugBox._items) || [];
+    if (e.key === "ArrowDown" && items.length) { e.preventDefault(); sugActive = (sugActive + 1) % items.length; renderSugs(inp.value.trim()); }
+    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); sugActive = (sugActive - 1 + items.length) % items.length; renderSugs(inp.value.trim()); }
+    else if (e.key === "Escape" && !sugBox.hidden) { e.preventDefault(); e.stopPropagation(); sugBox.hidden = true; }
+    else if (e.key === "Backspace" && !inp.value && picks.length) { picks.pop(); renderChips(); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (sugActive >= 0 && items[sugActive]) return choose(items[sugActive]);
+      const v = inp.value.trim();
+      if (v) { const bad = addEmails(v); inp.value = bad.join(" "); if (bad.length) return shareMsg(bad.length === 1 && items.length ? "Pick someone from the list, or type a full email address." : "That doesn't look like an email address: " + bad.join(", "), true); lookup(""); return; }
+      if (picks.length) sendInvites();
+    }
+  });
+  async function sendInvites() {
+    const v = inp.value.trim();
+    if (v) { const bad = addEmails(v); inp.value = bad.join(" "); if (bad.length) return shareMsg("That doesn't look like an email address: " + bad.join(", "), true); }
+    if (!picks.length) { inp.focus(); return shareMsg("Type a name or an email address first.", true); }
+    const role = $("inviteRole").value, done = [], failed = [];
+    $("inviteBtn").disabled = true; shareMsg("Saving…");
+    for (const p of [...picks]) {
+      const body = p.kind === "person" ? { action: "add", userId: p.id, role } : { action: "invite", email: p.email, role };
+      try {
+        const r = await SBAuth.authFetch(accessUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Couldn't save that.");
+        done.push(p); picks = picks.filter((x) => x !== p);
+      } catch (e) { failed.push((p.name || p.email) + ": " + e.message); }
+    }
+    $("inviteBtn").disabled = false; renderChips();
+    const added = done.filter((p) => p.kind === "person").map((p) => p.name), invited = done.filter((p) => p.kind === "email").map((p) => p.email);
+    const parts = [];
+    if (added.length) parts.push("Added " + added.join(", ") + ".");
+    if (invited.length) parts.push("Invited " + invited.join(", ") + ".");
+    shareMsg(failed.length ? parts.concat(failed).join(" ") : parts.join(" "), !!failed.length);
+    await loadShare(true);
+  }
+  $("inviteForm").addEventListener("submit", (e) => { e.preventDefault(); sendInvites(); });
   $("boardName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("boardName").blur(); });
 
   function connect() {
