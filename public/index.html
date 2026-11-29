@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Schema Board</title>
+<meta name="description" content="Comodel: design database schemas together, live. Tables, keys and links on a shared canvas.">
+<title>Comodel</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
 /* Layout: slim toolbar on top, a dotted drafting canvas below where table cards float and relationship lines connect them. */
@@ -246,9 +247,15 @@ body.readonly .empty { display: none; }
 .shareitem .linkbtn:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .inviteform { display: flex; gap: 6px; flex-wrap: wrap; }
 .inviteform input { flex: 1; min-width: 180px; }
+.linkaccess { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.linkaccess .globe { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); color: var(--muted); flex: none; }
+.linkaccess.open .globe { background: var(--accent-soft); color: var(--accent); }
+.linkaccess select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500; }
+.linkaccess .linknote { flex-basis: 100%; font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 0; }
 .sharemsg { font-size: 12.5px; min-height: 1.2em; margin-top: 8px; color: var(--accent); }
 .sharemsg.err { color: var(--danger); }
 .shareempty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
+body.guest #canvasesBtn { display: none; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 <script src="/theme.js"></script>
@@ -257,7 +264,7 @@ body.readonly .empty { display: none; }
 <body>
 
 <header class="bar">
-  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Schema Board</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
+  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Comodel</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
   <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
   <button class="btn" id="shareBtn" hidden>Share</button>
   <span class="people" id="people" hidden><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></span>
@@ -318,16 +325,25 @@ body.readonly .empty { display: none; }
     <h2 id="gateTitle">You don't have access to this canvas</h2>
     <p id="gateText">Ask one of its admins to add you, or send a request and they can approve it.</p>
     <div class="gateacts">
-      <a class="btn" href="/boards">Your canvases</a>
+      <a class="btn" href="/boards" id="gateCanvases">Your canvases</a>
       <button class="btn primary" id="gateRequest">Request access</button>
+      <a class="btn primary" id="gateSignIn" hidden>Sign in</a>
     </div>
     <div class="gatemsg" id="gateMsg" role="status"></div>
   </div>
 </div>
 <dialog id="shareDlg" aria-labelledby="shareTitle">
   <div class="sharehead"><h3 id="shareTitle">Share this canvas</h3><button class="icon" id="shareClose" aria-label="Close">&#10005;</button></div>
-  <p class="sharenote">Only the people below can open this canvas. Anyone else who has the link sees "no access" and can ask to join.</p>
-  <div class="sharelink"><code id="shareUrl"></code><button class="btn" id="shareCopy">Copy link</button></div>
+  <div class="sharelink" style="margin-top:10px"><code id="shareUrl"></code><button class="btn" id="shareCopy">Copy link</button></div>
+  <section>
+    <h4>General access</h4>
+    <div class="linkaccess" id="linkAccess">
+      <span class="globe" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+      <select id="linkWho" aria-label="Who can open the link"><option value="none">Restricted</option><option value="link">Anyone with the link</option></select>
+      <select id="linkRole" aria-label="What people with the link can do" hidden><option value="view">Can view</option><option value="edit">Can edit</option></select>
+      <p class="linknote" id="linkNote"></p>
+    </div>
+  </section>
   <section id="reqSection" hidden><h4>Asking for access</h4><div class="sharelist" id="reqList"></div></section>
   <section><h4>People</h4><div class="sharelist" id="memberList"></div></section>
   <section>
@@ -340,7 +356,7 @@ body.readonly .empty { display: none; }
     <div class="sharelist" id="inviteList"></div>
   </section>
   <div class="sharemsg" id="shareMsg" role="status"></div>
-  <p class="sharehelp"><b>Can view</b>: sees the canvas live, can't change it. <b>Can edit</b>: changes tables, columns and links. <b>Admin</b>: also renames, shares and deletes the canvas.</p>
+  <p class="sharehelp"><b>Can view</b>: sees the canvas live, can't change it. <b>Can edit</b>: changes tables, columns and links. <b>Admin</b>: also renames, shares and deletes the canvas (only people you add can be admins).</p>
 </dialog>
 <dialog id="sqlDlg">
   <h3>SQL</h3>
@@ -1342,7 +1358,7 @@ body.readonly .empty { display: none; }
   let boardMissing = false, connectedOnce = false;
   function showBoardName(name) {
     if (document.activeElement !== $("boardName")) $("boardName").value = name;
-    document.title = name + " · Schema Board";
+    document.title = name + " · Comodel";
   }
   $("boardName").addEventListener("change", () => {
     const name = $("boardName").value.trim();
@@ -1354,6 +1370,7 @@ body.readonly .empty { display: none; }
   const ROLE_LABEL = { view: "View only", edit: "Editor", admin: "Admin" };
   function applyRole(role) {
     myRole = role || "view";
+    const guest = document.body.classList.contains("guest");
     document.body.classList.toggle("readonly", !canEdit());
     $("boardName").readOnly = myRole !== "admin";
     $("boardName").title = myRole === "admin" ? "Rename this canvas" : "Only admins can rename this canvas";
@@ -1361,17 +1378,27 @@ body.readonly .empty { display: none; }
     $("shareBtn").hidden = !(SBAuth.enabled && myRole === "admin");
     const badge = $("roleBadge");
     badge.hidden = !SBAuth.enabled;
-    badge.textContent = ROLE_LABEL[myRole] || myRole;
+    badge.textContent = (guest ? "Guest · " : "") + (ROLE_LABEL[myRole] || myRole);
     badge.className = "rolebadge " + myRole;
     if (!canEdit()) { setLinkMode(false); closeKeyEditors(); }
     render();
   }
 
   // ---------- no access ----------
-  function showGate(requested, removed) {
+  const loginUrl = () => "/login?next=" + encodeURIComponent(location.pathname + location.search);
+  function showGate(requested, removed, guest) {
     $("gate").hidden = false;
     $("people").hidden = true;
     $("status").textContent = "no access";
+    if (guest) {
+      // not signed in: this canvas isn't open to anyone with the link (or no longer is)
+      $("gateTitle").textContent = "Sign in to open this canvas";
+      $("gateText").textContent = removed ? "This canvas is no longer shared with anyone who has the link. Sign in to see if you have access, or ask one of its admins to add you."
+        : "This canvas is only open to people its admins added. Sign in (or create an account) to open it or ask for access.";
+      $("gateRequest").hidden = true; $("gateCanvases").hidden = true;
+      $("gateSignIn").hidden = false; $("gateSignIn").href = loginUrl();
+      return;
+    }
     if (removed) $("gateText").textContent = "An admin removed your access to this canvas. You can ask to join again.";
     setRequested(requested);
   }
@@ -1411,11 +1438,33 @@ body.readonly .empty { display: none; }
     } catch (e) { shareMsg(e.message, true); }
     await loadShare(true);
   }
+  // general access: Restricted, or anyone with the link (signed in) can view / edit
+  const LOCK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const GLOBE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>';
+  function showLink(link) {
+    const open = link === "view" || link === "edit";
+    $("linkWho").value = open ? "link" : "none";
+    $("linkRole").hidden = !open;
+    if (open) $("linkRole").value = link;
+    $("linkAccess").classList.toggle("open", open);
+    $("linkAccess").querySelector(".globe").innerHTML = open ? GLOBE : LOCK;
+    $("linkNote").textContent = open
+      ? "Anyone who has the link can " + (link === "edit" ? "edit" : "view") + " this canvas, without signing in. People below keep their own role if it's higher."
+      : "Only the people below can open this canvas. Anyone else with the link sees \"no access\" and can ask to join.";
+  }
+  function setLink(link) {
+    showLink(link);
+    shareAction({ action: "link", role: link }, link === "none" ? "Only people you add can open this canvas now." : "Anyone with the link can now " + (link === "edit" ? "edit" : "view") + " this canvas.");
+  }
+  $("linkWho").addEventListener("change", () => setLink($("linkWho").value === "link" ? $("linkRole").value || "view" : "none"));
+  $("linkRole").addEventListener("change", () => setLink($("linkRole").value));
+
   async function loadShare(keepMsg) {
     if (!keepMsg) shareMsg("");
     let data;
     try { const r = await SBAuth.authFetch(accessUrl()); data = await r.json(); if (!r.ok) throw new Error(data.error); }
     catch (e) { return shareMsg((e && e.message) || "Couldn't load who has access.", true); }
+    showLink(data.link);
     // requests
     const reqList = $("reqList"); reqList.textContent = "";
     $("reqSection").hidden = !data.requests.length;
@@ -1474,13 +1523,14 @@ body.readonly .empty { display: none; }
     const sock = ws;
     ws.onopen = async () => {
       // With accounts on, the first message proves who you are (a fresh token on every reconnect).
-      if (SBAuth.enabled) { const token = await SBAuth.token(); if (sock.readyState === 1) sock.send(JSON.stringify({ type: "auth", token })); }
+      // No token = a guest (works only on canvases shared with anyone with the link).
+      if (SBAuth.enabled) { const token = await SBAuth.token(); if (sock.readyState === 1) sock.send(JSON.stringify({ type: "auth", token: token || null })); }
       $("status").textContent = "live"; $("notice").hidden = true;
     };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === "auth_failed") { boardMissing = true; location.replace("/login?next=" + encodeURIComponent(location.pathname)); return; }
-      if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed"); return; }
+      if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed", msg.guest); return; }
       if (msg.type === "role") { applyRole(msg.role); toast("Your access changed: " + (ROLE_LABEL[msg.role] || msg.role).toLowerCase() + "."); return; }
       if (msg.type === "access_changed") { if ($("shareDlg").open) loadShare(true); else if (myRole === "admin") toast("Someone asked for access. Open Share to approve."); return; }
       if (msg.type === "missing") {
@@ -1553,10 +1603,18 @@ body.readonly .empty { display: none; }
 
   SBTheme.mount($("themePick"));
 
-  // Connect as soon as we know you're signed in (redirects to /login when needed); the account menu
-  // appears when your profile arrives.
-  SBAuth.signedIn.then(() => connect());
-  SBAuth.ready.then(() => {
+  // Connect as soon as we know whether you're signed in. Not signed in is fine: you join as a guest, and the server
+  // lets you in only if the canvas is shared with anyone who has the link. The account menu appears when your
+  // profile arrives; guests get a Sign in button instead.
+  SBAuth.session.then(() => connect());
+  SBAuth.profileIfSignedIn().then((me) => {
+    if (!SBAuth.enabled) return;
+    if (!me) {
+      document.body.classList.add("guest");
+      const a = el("a", "btn primary", { textContent: "Sign in", href: loginUrl() });
+      $("account").appendChild(a);
+      return;
+    }
     SBAuth.mountMenu($("account"), {
       onProfileChange: async () => { const token = await SBAuth.token(); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "profile", token })); },
     });

@@ -1,8 +1,11 @@
-// Shared sign-in helper for Schema Board pages.
+// Shared sign-in helper for Comodel pages.
 // Needs, before it: the supabase-js UMD script (global `supabase`) and /config.js (window.SB_CONFIG).
 // window.SBAuth:
 //   enabled            accounts are on (the server has Supabase Auth configured)
+//   session            Promise -> the session, or null when not signed in (never redirects)
+//   signedIn           Promise -> the session (redirects to /login if not signed in)
 //   ready              Promise -> { session, profile } once signed in (redirects to /login if not)
+//   profileIfSignedIn() Promise -> { session, profile }, or null for someone not signed in
 //   token()            Promise -> current access token (refreshed automatically)
 //   profile            the signed-in person's profile { id, display_name, color, avatar_url, email }
 //   authFetch(url, o)  fetch with the sign-in token attached
@@ -15,7 +18,9 @@
   window.SBAuth = api;
 
   if (!enabled) {
+    api.session = Promise.resolve(null);
     api.signedIn = Promise.resolve(null);
+    api.profileIfSignedIn = async () => null;
     api.ready = Promise.resolve({ session: null, profile: null });
     api.token = async () => null;
     api.authFetch = (url, o) => fetch(url, o);
@@ -42,12 +47,15 @@
   }
   // signedIn: resolves as soon as we know you're signed in (data can start loading right away);
   // ready: also has your profile (for the account menu).
-  api.signedIn = (async () => {
-    const { data } = await client.auth.getSession();
-    if (!data.session) { toLogin(); return new Promise(() => {}); } // stop the page here while it redirects
-    return data.session;
-  })();
-  api.ready = api.signedIn.then(async (session) => ({ session, profile: await loadProfile(session) }));
+  // signedIn and ready only redirect when a page asks for them (the board page lets guests in via a shared link).
+  api.session = client.auth.getSession().then(({ data }) => data.session || null, () => null);
+  let signedInP = null, readyP = null;
+  Object.defineProperty(api, "signedIn", { get: () => signedInP || (signedInP = api.session.then((s) => {
+    if (!s) { toLogin(); return new Promise(() => {}); } // stop the page here while it redirects
+    return s;
+  })) });
+  Object.defineProperty(api, "ready", { get: () => readyP || (readyP = api.signedIn.then(async (session) => ({ session, profile: await loadProfile(session) }))) });
+  api.profileIfSignedIn = () => api.session.then(async (s) => (s ? { session: s, profile: await loadProfile(s) } : null));
   client.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") toLogin(); });
   api.signOut = async () => { await client.auth.signOut(); toLogin(); };
 

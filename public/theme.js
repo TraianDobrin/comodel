@@ -1,4 +1,4 @@
-// Themes for every Schema Board page. Load it in <head> so the chosen theme applies before the page paints.
+// Themes for every Comodel page. Load it in <head> so the chosen theme applies before the page paints.
 // The choice is per person and kept in this browser (localStorage "schemaboard.theme").
 // window.SBTheme.mount(el) draws the theme button + menu into el.
 (() => {

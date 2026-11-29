@@ -1,4 +1,4 @@
-// Schema Board server: serves the pages and syncs each canvas live over WebSockets.
+// Comodel server: serves the pages and syncs each canvas live over WebSockets.
 // Run:  node server.js        (then open http://localhost:3000)
 //
 // Canvases ("boards"): every canvas has an id and its own link, /b/<id>. The main canvas (BOARD_ID, default
@@ -38,6 +38,11 @@ const COLS = ["entities", "attrs", "links"];
 const ROLES = ["view", "edit", "admin"];
 const RANK = { view: 1, edit: 2, admin: 3 };
 const atLeast = (role, need) => (RANK[role] || 0) >= RANK[need];
+const higher = (a, b) => ((RANK[a] || 0) >= (RANK[b] || 0) ? a : b) || null;
+// "Anyone with the link": kept on the canvas itself (data.link = "view" | "edit"; missing = only people added).
+// It never gives admin. People who aren't signed in (guests) can open a canvas only through it.
+const LINK_ROLES = ["none", "view", "edit"];
+const linkRoleOf = (data) => (data && (data.link === "view" || data.link === "edit") ? data.link : null);
 const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id);
 const validUuid = (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
 const validEmail = (e) => typeof e === "string" && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -59,6 +64,7 @@ const inList = (ids) => "(" + ids.map((x) => '"' + String(x).replace(/"/g, "") +
 // ---- canvas storage: Supabase or local files ----
 const supaStore = supabase && {
   async load(id) { const rows = await supabase("GET", `boards?id=eq.${encodeURIComponent(id)}&select=data`); return rows.length ? rows[0].data : null; },
+  async link(id) { const rows = await supabase("GET", `boards?id=eq.${encodeURIComponent(id)}&select=link:data->>link`); return rows.length ? rows[0].link : null; },
   async save(id, data) { await supabase("POST", "boards?on_conflict=id", { id, data, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal"); },
   async remove(id) { await supabase("DELETE", `boards?id=eq.${encodeURIComponent(id)}`, undefined, "return=minimal"); },
   async list(ids) {
@@ -71,6 +77,7 @@ const supaStore = supabase && {
 const fileOf = (id) => (id === MAIN_ID ? DATA_FILE : path.join(BOARDS_DIR, id + ".json"));
 const fileStore = {
   async load(id) { return readJson(fileOf(id)); },
+  async link(id) { const d = readJson(fileOf(id)); return d && d.link; },
   async save(id, data) {
     if (id !== MAIN_ID) await fs.promises.mkdir(BOARDS_DIR, { recursive: true });
     await fs.promises.writeFile(fileOf(id), JSON.stringify(data, null, 2));
@@ -140,11 +147,18 @@ async function claimInvites(user) {
     await access.removeRequest(i.canvas, user.id);
   }
 }
-// The role someone has on a canvas (null = no access). With accounts off, everyone is admin.
+// What "anyone with the link" gets on a canvas (null = nothing). Uses the copy in memory when the canvas is open.
+async function linkRole(canvas) {
+  const b = boards.get(canvas);
+  return b ? linkRoleOf(b.state) : linkRoleOf({ link: await store.link(canvas) });
+}
+// The role someone has on a canvas (null = no access): their own role or the link's, whichever is higher.
+// With accounts off, everyone is admin.
 async function roleFor(user, canvas) {
   if (!AUTH) return "admin";
+  if (user && user.guest) return linkRole(canvas);
   if (!user || !user.id) return null;
-  let role = await access.roleOf(canvas, user.id);
+  let [role, viaLink] = await Promise.all([access.roleOf(canvas, user.id), linkRole(canvas)]);
   if (!role) {
     // a canvas made by an older version: its recorded owner becomes its admin the first time it's opened
     const members = await access.members(canvas);
@@ -153,7 +167,7 @@ async function roleFor(user, canvas) {
       if (b && b.state.owner === user.id) { await access.setMember(canvas, user.id, "admin"); role = "admin"; }
     }
   }
-  return role;
+  return higher(role, viaLink);
 }
 
 // ---- canvases in memory: loaded when someone opens one, saved shortly after each change ----
@@ -174,6 +188,11 @@ function getBoard(id) {
   })().finally(() => loading.delete(id));
   loading.set(id, p);
   return p;
+}
+// A canvas nobody has open is dropped from memory after a minute (saved first).
+function scheduleUnload(b) {
+  clearTimeout(b.unloadTimer);
+  b.unloadTimer = setTimeout(async () => { if (!b.clients.size) { await flush(b); if (!b.clients.size && !b.dirty && boards.get(b.id) === b) boards.delete(b.id); } }, 60000);
 }
 function save(b) { b.dirty = true; clearTimeout(b.timer); b.timer = setTimeout(() => flush(b), 500); }
 async function flush(b) {
@@ -385,13 +404,18 @@ async function buildStats() {
 }
 
 // ---- live updates to people already on a canvas when their access changes ----
+// uid: one person; no uid: everyone on the canvas (after the link setting changes).
 async function refreshAccess(canvas, uid) {
   const b = boards.get(canvas); if (!b) return;
-  const role = await access.roleOf(canvas, uid);
-  for (const c of [...b.clients]) if (c.user && c.user.id === uid) {
-    if (!role) { send(c, { type: "no_access", reason: "removed" }); c.close(); }
-    else { c.role = role; send(c, { type: "role", role }); }
+  const roles = new Map(); let changed = false;
+  for (const c of [...b.clients]) if (c.user && (c.user.id || c.user.guest) && (!uid || c.user.id === uid)) {
+    const key = c.user.id || "guest"; // every guest has the same access (the link's)
+    if (!roles.has(key)) roles.set(key, await roleFor(c.user, canvas));
+    const role = roles.get(key);
+    if (!role) { send(c, { type: "no_access", reason: "removed", guest: !!c.user.guest }); c.close(); changed = true; }
+    else if (role !== c.role) { c.role = role; send(c, { type: "role", role }); changed = true; }
   }
+  if (changed) sendPeers(b);
 }
 
 // ---- HTTP ----
@@ -519,11 +543,11 @@ const server = http.createServer(async (req, res) => {
       if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can manage access." });
       if (req.method === "GET") {
         try {
-          const [members, invites, requests] = await Promise.all([access.members(id), access.invites(id), access.requests(id)]);
+          const [members, invites, requests, link] = await Promise.all([access.members(id), access.invites(id), access.requests(id), linkRole(id)]);
           const names = await access.profiles([...members.map((x) => x.id), ...requests.map((x) => x.id)]);
           const who = (uid) => names[uid] || { name: "Someone", color: "#0d7480" };
           return sendJson(res, 200, {
-            you: user.id,
+            you: user.id, link: link || "none",
             members: members.map((x) => ({ id: x.id, role: x.role, ...who(x.id) })),
             invites, requests: requests.map((x) => ({ id: x.id, at: x.at, ...who(x.id) })),
           });
@@ -542,6 +566,15 @@ const server = http.createServer(async (req, res) => {
               if (!validEmail(email)) return sendJson(res, 400, { error: "That doesn't look like an email address." });
               if (!r) return sendJson(res, 400, { error: "Pick a role." });
               await access.setInvite(id, email, r, user.id);
+              break;
+            }
+            case "link": {               // anyone with the link: none / view / edit
+              if (!LINK_ROLES.includes(body.role)) return sendJson(res, 400, { error: "Pick what people with the link can do." });
+              const b = await getBoard(id);
+              if (!b) return sendJson(res, 404, { error: "This canvas doesn't exist." });
+              if (body.role === "none") delete b.state.link; else b.state.link = body.role;
+              save(b); if (!b.clients.size) scheduleUnload(b);
+              await refreshAccess(id);
               break;
             }
             case "uninvite": await access.removeInvite(id, String(body.email || "").toLowerCase()); break;
@@ -599,14 +632,18 @@ const server = http.createServer(async (req, res) => {
 const wss = new WebSocketServer({ server });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (b, msg, except) => b.clients.forEach((c) => c !== except && send(c, msg));
-// Who's here: one entry per signed-in person (a person with two tabs counts once).
+// Who's here: one entry per signed-in person (a person with two tabs counts once), and one per guest tab.
+const peerKey = (u) => u && (u.id || (u.guest ? "guest:" + u.gid : null));
 function sendPeers(b) {
   const people = new Map();
-  for (const c of b.clients) if (c.user && c.user.id && !people.has(c.user.id)) people.set(c.user.id, { id: c.user.id, name: c.user.name, color: c.user.color, avatar: c.user.avatar, role: c.role });
-  b.clients.forEach((c) => send(c, { type: "peers", count: b.clients.size, people: [...people.values()], you: c.user && c.user.id }));
+  for (const c of b.clients) { const k = peerKey(c.user); if (k && !people.has(k)) people.set(k, { id: k, name: c.user.name, color: c.user.color, avatar: c.user.avatar, role: c.role, guest: !!c.user.guest }); }
+  b.clients.forEach((c) => send(c, { type: "peers", count: b.clients.size, people: [...people.values()], you: peerKey(c.user) }));
 }
+// Someone who opened a link without signing in.
+const newGuest = () => ({ id: null, guest: true, gid: crypto.randomBytes(6).toString("hex"), name: "Guest", color: "#6b7785", email: null });
 
-// With accounts on, the first message on a socket must be { type: "auth", token }.
+// With accounts on, the first message on a socket must be { type: "auth", token }. No token = a guest
+// (only canvases shared with "anyone with the link" let guests in); a token that doesn't check out is refused.
 wss.on("connection", (ws, req) => {
   const q = new URL(req.url, "http://x").searchParams;
   const id = q.get("board") || MAIN_ID;
@@ -619,7 +656,7 @@ wss.on("connection", (ws, req) => {
     clearTimeout(timer);
     let m = null; try { m = JSON.parse(raw); } catch {}
     let user = null;
-    try { if (m && m.type === "auth") user = await verifyToken(m.token); } catch (e) { console.error("Auth check failed:", e.message); }
+    try { if (m && m.type === "auth") user = m.token ? await verifyToken(m.token) : newGuest(); } catch (e) { console.error("Auth check failed:", e.message); }
     if (!user) { send(ws, { type: "auth_failed" }); return ws.close(); }
     join(ws, id, user);
   });
@@ -635,6 +672,7 @@ async function join(ws, id, user) {
   if (!b) { send(ws, { type: "missing" }); return ws.close(); }
   if (!role) {
     // not a member: say so (no canvas content) and whether they already asked
+    if (user && user.guest) { send(ws, { type: "no_access", guest: true }); return ws.close(); }
     let requested = false; try { requested = await access.hasRequest(id, user.id); } catch {}
     send(ws, { type: "no_access", requested });
     return ws.close();
@@ -649,7 +687,7 @@ async function join(ws, id, user) {
 
   ws.on("message", (raw) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
-    if (msg.type === "profile" && AUTH) {     // someone changed their name/color: refresh it for everyone
+    if (msg.type === "profile" && AUTH && ws.user && ws.user.id) {     // someone changed their name/color: refresh it for everyone
       verifyToken(msg.token, true).then((u) => { if (u && ws.user && u.id === ws.user.id) { ws.user = u; sendPeers(b); } }).catch(() => {});
       return;
     }
@@ -681,7 +719,7 @@ async function join(ws, id, user) {
   ws.on("close", () => {
     b.clients.delete(ws);
     sendPeers(b);
-    if (!b.clients.size) b.unloadTimer = setTimeout(async () => { if (!b.clients.size) { await flush(b); if (!b.clients.size && !b.dirty) boards.delete(id); } }, 60000);
+    if (!b.clients.size) scheduleUnload(b);
   });
 }
 
@@ -690,7 +728,7 @@ async function join(ws, id, user) {
   try { await getBoard(MAIN_ID); }
   catch (e) { console.error(e.message); console.error("Not starting, so saved canvases can't be overwritten. Check the Supabase settings."); process.exit(1); }
   server.listen(PORT, () => {
-    console.log(`Schema Board running (saving to ${supabase ? "Supabase" : DATA_FILE + " and " + BOARDS_DIR}; accounts ${AUTH ? "on" : "off"}).\n  On this computer:  http://localhost:${PORT}`);
+    console.log(`Comodel running (saving to ${supabase ? "Supabase" : DATA_FILE + " and " + BOARDS_DIR}; accounts ${AUTH ? "on" : "off"}).\n  On this computer:  http://localhost:${PORT}`);
     for (const list of Object.values(os.networkInterfaces()))
       for (const a of list || []) if (a.family === "IPv4" && !a.internal) console.log(`  Same Wi-Fi/LAN:    http://${a.address}:${PORT}`);
   });

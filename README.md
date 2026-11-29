@@ -1,4 +1,4 @@
-# Schema Board
+# Comodel
 
 Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
 
@@ -16,6 +16,11 @@ Each canvas has its own people, each with a role:
 | Admin | also rename, share (add people, change roles, approve requests) and delete the canvas |
 
 - Whoever creates a canvas is its admin. A canvas always keeps at least one admin.
+- **General access** (in **Share**, like Google Docs): *Restricted* (only people added) or *Anyone with the link*,
+  who can then **view** or **edit** (never admin), **without signing in**: they join as "Guest". People added keep
+  their own role if it's higher. Link visitors aren't added to the people list, and switching back to Restricted
+  closes the canvas for them right away (guests then see "Sign in to open this canvas"). Every other page still
+  needs sign-in. Stored on the canvas itself (`link` in the `boards` row), so no extra table.
 - People who aren't on a canvas can't see it: it's not in their list, and its link shows "You don't have access"
   with a **Request access** button. Admins see requests under **Share** and approve them with a role (or deny).
 - Admins can also invite by email; the invite turns into access when that person signs in (or signs up) with that email.
