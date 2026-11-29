@@ -85,6 +85,8 @@ svg.links .end { font-family: var(--font-mono); font-size: 12px; font-weight: 50
 svg.links .rel .curve, svg.links .rel .mark { fill: none; stroke: var(--rel); stroke-width: 1.5; stroke-linecap: round; opacity: .75; transition: stroke .12s, opacity .12s; }
 svg.links .rel .hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: help; }
 svg.links .rel.hot .curve, svg.links .rel.hot .mark { stroke: var(--accent); stroke-width: 2.4; opacity: 1; }
+svg.links .rel .card-lbl { font-family: var(--font-mono); font-size: 12px; font-weight: 600; fill: var(--rel); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+svg.links .rel.hot .card-lbl { fill: var(--accent); font-size: 13px; }
 .row.hot { background: var(--accent-soft); }
 svg.links .tag { pointer-events: all; cursor: pointer; }
 svg.links .tag rect { fill: var(--surface); stroke: var(--rel); }
@@ -122,7 +124,9 @@ svg.links .tag .x { fill: var(--danger); }
 .keyedit-btn:hover { background: var(--accent-soft); }
 /* key editor */
 .keyedit { margin: 2px 8px 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; cursor: default; }
-.keyedit-title { font-family: var(--font-display); font-weight: 600; font-size: 13px; }
+.keyedit-head { display: flex; align-items: center; gap: 6px; }
+.keyedit-head .btn { padding: 5px 10px; font-size: 12px; }
+.keyedit-title { font-family: var(--font-display); font-weight: 600; font-size: 13px; margin-right: auto; }
 .keyedit-help, .keyedit-sum { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 .keyedit-sum { color: var(--pk); font-family: var(--font-mono); }
 .keyedit-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
@@ -135,6 +139,9 @@ svg.links .tag .x { fill: var(--danger); }
 .keyedit-acts { display: flex; justify-content: flex-end; gap: 6px; }
 .keyedit-acts .btn { padding: 5px 10px; font-size: 12px; }
 /* key columns in the table */
+/* The table you're working in comes to the front, so tables below it can't cover its editor or dropdowns. */
+.card:hover { z-index: 5; }
+.card:focus-within, .card.editing, .card.front { z-index: 20; box-shadow: 0 2px 4px rgba(0,0,0,.08), 0 14px 36px rgba(0,0,0,.18); }
 .row.inkey { background: var(--pk-soft); box-shadow: inset 3px 0 0 var(--pk); }
 .row.inkey .pk { color: var(--pk); }
 .row.inkey.keyfirst { margin-top: 2px; }
@@ -326,8 +333,9 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
     const c = cards[eid]; if (!c) return;
     closeKeyEditors();
     const box = el("div", "keyedit");
-    box.appendChild(el("div", "keyedit-title", { textContent: "Primary key" }));
-    box.appendChild(el("div", "keyedit-help", { textContent: "Tick one column, or several for a composite key (the combination must be unique)." }));
+    const head = el("div", "keyedit-head");
+    head.appendChild(el("div", "keyedit-title", { textContent: "Primary key" }));
+    box.appendChild(head);
     const list = el("div", "keyedit-list");
     const picks = [];
     for (const [aid, a] of attrsOf(eid)) {
@@ -342,9 +350,9 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
     const summary = el("div", "keyedit-sum");
     const upd = () => { const n = picks.filter(([, cb]) => cb.checked).map(([aid]) => state.attrs[aid].name); summary.textContent = n.length > 1 ? "Composite key (" + n.join(", ") + ")" : n.length ? "Key: " + n[0] : "No key: rows can't be told apart."; };
     picks.forEach(([, cb]) => cb.addEventListener("change", upd)); upd();
-    const acts = el("div", "keyedit-acts");
+    // Save / Cancel sit in the header so they're always visible, whatever the number of columns.
     const cancel = el("button", "btn", { textContent: "Cancel" });
-    const save = el("button", "btn primary", { textContent: "Save key" });
+    const save = el("button", "btn primary", { textContent: "Save key", title: "Save (Enter)" });
     cancel.addEventListener("click", closeKeyEditors);
     save.addEventListener("click", () => {
       const keySet = new Set(picks.filter(([, cb]) => cb.checked).map(([aid]) => aid));
@@ -355,13 +363,19 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
       }
       closeKeyEditors();
     });
-    acts.append(cancel, save);
-    box.append(list, top, summary, acts);
+    head.append(cancel, save);
+    box.append(summary, list, top);
     box.addEventListener("pointerdown", (e) => e.stopPropagation());
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } });
     c.keybar.after(box);
-    picks[0] && picks[0][1].focus();
+    c.root.classList.add("editing");
+    box.scrollIntoView({ block: "nearest", inline: "nearest" });
+    picks[0] && picks[0][1].focus({ preventScroll: true });
   }
-  function closeKeyEditors() { document.querySelectorAll(".keyedit").forEach((b) => b.remove()); }
+  function closeKeyEditors() {
+    document.querySelectorAll(".keyedit").forEach((b) => b.remove());
+    document.querySelectorAll(".card.editing").forEach((c) => c.classList.remove("editing"));
+  }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeKeyEditors(); });
   document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".keyedit, .keybar")) closeKeyEditors(); });
 
@@ -401,6 +415,10 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
     add.addEventListener("click", () => addAttr(id));
     root.append(head, keybar, attrs, add);
     world.appendChild(root);
+    // Clicking or tabbing into a table brings it to the front (until you work in another one).
+    const front = () => { document.querySelectorAll(".card.front").forEach((x) => x !== root && x.classList.remove("front")); root.classList.add("front"); };
+    root.addEventListener("pointerdown", front);
+    root.addEventListener("focusin", front);
     enableDrag(root, head, id);
     root.addEventListener("click", () => { if (linkModeOn && linkFrom && linkFrom !== id) finishLink(id); else if (linkModeOn && !linkFrom) startLink(id); });
     return { root, name, keybar, keyLabel, keyPills, keyEditBtn, attrs, rows: {} };
@@ -521,6 +539,15 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
       g.appendChild(p);
     };
     mark(x1, yc, sc, !rel.one); mark(x2, yp, sp, false);
+    // Cardinality as text too: "N" (or "1") at the child end, "1" at the parent end.
+    const label = (x, y, s, text) => {
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("class", "card-lbl");
+      t.setAttribute("x", x + s * 28); t.setAttribute("y", y - 7);
+      t.setAttribute("text-anchor", "middle");
+      t.textContent = text; g.appendChild(t);
+    };
+    label(x1, yc, sc, rel.one ? "1" : "N"); label(x2, yp, sp, "1");
     // Hover: highlight the line and the two column rows it joins.
     const rows = () => [...rel.cols.map((c) => cards[rel.child]?.rows[c]?.row), ...rel.refs.map((r) => cards[rel.parent]?.rows[r]?.row)].filter(Boolean);
     g.addEventListener("pointerenter", () => { g.classList.add("hot"); rows().forEach((r) => r.classList.add("hot")); });
@@ -752,6 +779,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   // Trackpad two-finger scrolling still pans; trackpad pinch (ctrlKey) zooms; Shift + wheel scrolls sideways.
   stage.addEventListener("wheel", (e) => {
     if (e.shiftKey) return;
+    if (!(e.ctrlKey || e.metaKey) && e.target.closest(".keyedit, select, textarea")) return; // let these scroll normally
     const pinch = e.ctrlKey || e.metaKey;
     const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY));
     if (!pinch && !mouseWheel) return; // trackpad scroll: let it pan normally
