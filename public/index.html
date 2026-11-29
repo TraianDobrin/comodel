@@ -240,6 +240,30 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--s
 dialog h3 { font-family: var(--font-display); margin: 0 0 10px; }
 dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--bg); padding: 12px; border-radius: 6px; max-height: 50vh; overflow: auto; white-space: pre; }
 dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+#impDlg, #sqlDlg { box-sizing: border-box; overflow-x: hidden; }
+.dlghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.dlghead h3 { margin: 0; }
+.fmttabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.fmttabs button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.fmttabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.fmtnote { font-size: 12.5px; color: var(--muted); margin: 6px 0 10px; line-height: 1.5; }
+.impbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.impbar select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.filebtn { position: relative; cursor: pointer; }
+.filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.filebtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.impfile { font-size: 12px; color: var(--muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+#impText { box-sizing: border-box; display: block; width: 100%; min-height: 180px; max-height: 40vh; resize: vertical; font-family: var(--font-mono); font-size: 12px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+.impmode { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.impmode label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.impmode label input { margin-top: 3px; }
+.impmode small { display: block; color: var(--muted); font-size: 12px; }
+.imppreview { font-size: 12.5px; margin-top: 8px; line-height: 1.5; min-height: 1.2em; }
+.imppreview.err { color: var(--danger); }
+.imppreview .imphead { font-weight: 600; }
+.imppreview .impwarn { color: var(--danger); }
+.impnotes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+body.readonly #importBtn { display: none !important; }
 /* role badge next to the canvas name */
 .rolebadge { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; align-self: center; }
 .rolebadge.view { color: var(--pk); border-color: color-mix(in srgb, var(--pk) 45%, transparent); }
@@ -317,7 +341,8 @@ body.guest #canvasesBtn { display: none; }
   <span class="peoplewrap"><button class="people" id="people" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="peoplePop" title="Who's on this canvas"><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></button>
     <div class="peoplepop" id="peoplePop" role="dialog" aria-label="People on this canvas" hidden><div class="pp-head">On this canvas now</div><div id="peopleList"></div></div></span>
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
-  <button class="btn" id="exportSql">SQL</button>
+  <button class="btn" id="importBtn" title="Import tables from SQL, DBML or Comodel code">Import</button>
+  <button class="btn" id="exportSql" title="Export as SQL, DBML or Comodel code">Export</button>
   <span id="themePick"></span>
   <span id="account"></span>
 </header>
@@ -408,15 +433,35 @@ body.guest #canvasesBtn { display: none; }
   <div class="sharemsg" id="shareMsg" role="status"></div>
   <p class="sharehelp"><b>Can view</b>: sees the canvas live, can't change it. <b>Can edit</b>: changes tables, columns and links. <b>Admin</b>: also renames, shares and deletes the canvas (only people you add can be admins).</p>
 </dialog>
-<dialog id="sqlDlg">
-  <h3>SQL</h3>
+<dialog id="sqlDlg" aria-labelledby="expTitle">
+  <div class="dlghead"><h3 id="expTitle">Export</h3>
+    <div class="fmttabs" id="expTabs" role="tablist"><button type="button" role="tab" data-f="sql">SQL</button><button type="button" role="tab" data-f="dbml">DBML</button><button type="button" role="tab" data-f="code">Comodel code</button></div></div>
+  <p class="fmtnote" id="expNote"></p>
   <pre id="sqlOut"></pre>
-  <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn primary" id="sqlCopy">Copy</button></div>
+  <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn" id="expDownload">Download</button><button class="btn primary" id="sqlCopy">Copy</button></div>
+</dialog>
+<dialog id="impDlg" aria-labelledby="impTitle">
+  <h3 id="impTitle">Import</h3>
+  <p class="fmtnote">Paste <b>SQL</b> (CREATE TABLE …, e.g. from pg_dump or MySQL), <b>DBML</b> from dbdiagram.io, or <b>Comodel code</b>, or choose a file.</p>
+  <div class="impbar">
+    <label class="btn filebtn">Choose file<input type="file" id="impFile" accept=".sql,.dbml,.txt,.comodel,text/plain"></label>
+    <select id="impFmt" aria-label="Format"><option value="auto">Detect format</option><option value="sql">SQL</option><option value="dbml">DBML</option><option value="comodel">Comodel code</option></select>
+    <span class="impfile" id="impFileName"></span>
+  </div>
+  <textarea id="impText" spellcheck="false" aria-label="Schema to import" placeholder="CREATE TABLE users (&#10;  id uuid PRIMARY KEY,&#10;  email varchar(255) NOT NULL&#10;);"></textarea>
+  <div class="impmode" role="radiogroup" aria-label="How to import">
+    <label><input type="radio" name="impMode" value="merge" checked> <span><b>Add to this canvas</b><small>Other tables stay. A table with the same name is replaced by the imported one.</small></span></label>
+    <label><input type="radio" name="impMode" value="replace"> <span><b>Replace this canvas</b><small>Tables that aren't in the import are removed.</small></span></label>
+  </div>
+  <div class="imppreview" id="impPreview" role="status"></div>
+  <div class="acts"><button class="btn" id="impCancel">Cancel</button><button class="btn primary" id="impGo" disabled>Import</button></div>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="/config.js"></script>
 <script src="/auth.js"></script>
+<script src="/schema-code.js"></script>
+<script src="/formats.js"></script>
 <script>
 (() => {
   const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
@@ -540,7 +585,16 @@ body.guest #canvasesBtn { display: none; }
 
   // ---------- rendering ----------
   const cards = {};
+  let batching = false; // true while an import applies many changes: draw once at the end
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    const go = () => { if (!renderQueued) return; renderQueued = false; render(); };
+    requestAnimationFrame(go); setTimeout(go, 60); // (animation frames pause in background tabs)
+  }
   function render() {
+    if (batching) return;
     const ids = Object.keys(state.entities);
     $("empty").hidden = ids.length > 0;
     for (const id of Object.keys(cards)) if (!state.entities[id]) { cards[id].root.remove(); delete cards[id]; }
@@ -1465,13 +1519,137 @@ body.guest #canvasesBtn { display: none; }
   setToolsOpen(toolsPref !== "0", false); // open the first time, so new people find "Add table"
   $("linkMode").addEventListener("click", () => setLinkMode(!linkModeOn));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && linkModeOn) setLinkMode(false); });
-  $("exportSql").addEventListener("click", () => { $("sqlOut").textContent = buildSql(); $("sqlDlg").showModal(); });
+  // ---------- Export: SQL, DBML (dbdiagram.io) or Comodel code; copy or download ----------
+  const CF = window.ComodelFormats, CS = window.ComodelSchema;
+  const EXPORTS = {
+    sql: { label: "SQL", ext: "sql", note: "CREATE TABLE statements for your database.", make: () => buildSql() },
+    dbml: { label: "DBML", ext: "dbml", note: "For dbdiagram.io and other DBML tools.", make: () => CF.toDbml(CS.tablesOf(state)) || "// Add a table first\n" },
+    code: { label: "Comodel code", ext: "txt", note: "The same text as the Code panel; import it into any canvas.", make: () => CF.toCode(CS.tablesOf(state)) || "// Add a table first\n" },
+  };
+  let expFmt = "sql";
+  try { expFmt = localStorage.getItem("schemaboard.export") || "sql"; if (!EXPORTS[expFmt]) expFmt = "sql"; } catch (e) {}
+  function showExport(f) {
+    expFmt = f; try { localStorage.setItem("schemaboard.export", f); } catch (e) {}
+    document.querySelectorAll("#expTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.f === f)));
+    $("expNote").textContent = EXPORTS[f].note;
+    $("sqlOut").textContent = EXPORTS[f].make();
+  }
+  document.querySelectorAll("#expTabs button").forEach((b) => b.addEventListener("click", () => showExport(b.dataset.f)));
+  $("exportSql").addEventListener("click", () => { showExport(expFmt); $("sqlDlg").showModal(); });
   $("sqlClose").addEventListener("click", () => $("sqlDlg").close());
   $("sqlCopy").addEventListener("click", () => {
     const text = $("sqlOut").textContent;
     navigator.clipboard.writeText(text).then(() => toast("Copied"), () => {
       const r = document.createRange(); r.selectNodeContents($("sqlOut")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy");
     });
+  });
+  $("expDownload").addEventListener("click", () => {
+    const name = String($("boardName").value || "schema").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "schema";
+    const blob = new Blob([$("sqlOut").textContent], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + "." + EXPORTS[expFmt].ext;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  // ---------- Import: SQL, DBML or Comodel code, pasted or from a file ----------
+  // Converted to tables, checked, then applied as ordinary board changes (live for everyone, one Ctrl+Z step).
+  let impTimer = null, impResult = null;
+  const FMT_NAME = { sql: "SQL", dbml: "DBML", comodel: "Comodel code" };
+  function readImport() {
+    const text = $("impText").value;
+    if (!text.trim()) return null;
+    let fmt = $("impFmt").value;
+    if (fmt === "auto") fmt = CF.detect(text);
+    if (!fmt) return { error: "Couldn't tell the format. Pick it in the list (SQL, DBML or Comodel code)." };
+    try {
+      if (fmt === "sql") return { fmt, ...CF.fromSql(text) };
+      if (fmt === "dbml") return { fmt, ...CF.fromDbml(text) };
+      return { fmt, tables: CS.parseCode(text, { refs: false }), warnings: [] };
+    } catch (e) { return { fmt, error: e.message }; }
+  }
+  // References to tables that aren't there are dropped (with a note): in "add" mode they may point at tables already
+  // on the canvas.
+  function prepareImport(r, mode) {
+    const notes = [];
+    const names = {}; for (const e of Object.values(state.entities)) names[e.name] = (names[e.name] || 0) + 1;
+    const tables = r.tables.map((t) => ({ ...t, cols: t.cols.map((c) => ({ ...c })) }));
+    for (const t of tables) for (const c of t.cols) if (c.ref) {
+      const inImport = tables.find((x) => x.name === c.ref.table);
+      let ok = inImport ? inImport.cols.some((x) => x.name === c.ref.col) : false;
+      if (!inImport && mode === "merge" && names[c.ref.table] === 1) {
+        const eid = Object.keys(state.entities).find((id) => state.entities[id].name === c.ref.table);
+        ok = attrsOf(eid).some(([, a]) => a.name === c.ref.col);
+      }
+      if (!ok) { notes.push(`"${t.name}.${c.name}" pointed to "${c.ref.table}.${c.ref.col}", which isn't there; it was kept as a plain column.`); c.ref = null; }
+    }
+    return { tables, notes };
+  }
+  function previewImport() {
+    const box = $("impPreview"); box.textContent = ""; box.className = "imppreview";
+    impResult = readImport();
+    $("impGo").disabled = true;
+    if (!impResult) return;
+    if (impResult.error) { box.classList.add("err"); box.textContent = impResult.error; return; }
+    const mode = document.querySelector('input[name="impMode"]:checked').value;
+    const prep = prepareImport(impResult, mode);
+    const cols = prep.tables.reduce((n, t) => n + t.cols.length, 0), fks = prep.tables.reduce((n, t) => n + t.cols.filter((c) => c.ref).length, 0);
+    if (!prep.tables.length) { box.classList.add("err"); box.textContent = (impResult.warnings || []).join(" ") || "No tables found."; return; }
+    let plan;
+    try { CS.parseCode(CF.toCode(prep.tables), { refs: mode !== "merge" }); if (mode === "merge") CS.checkRefs(state, prep.tables); plan = CS.planCode(state, prep.tables, { keepOthers: mode === "merge" }); }
+    catch (e) { box.classList.add("err"); box.textContent = e.message; return; }
+    const head = el("div", "imphead");
+    head.textContent = FMT_NAME[impResult.fmt] + " · " + prep.tables.length + " table" + (prep.tables.length === 1 ? "" : "s") + ", " + cols + " columns, " + fks + " foreign key" + (fks === 1 ? "" : "s");
+    box.appendChild(head);
+    const existing = prep.tables.filter((t) => Object.values(state.entities).some((e) => e.name === t.name)).length;
+    const removing = mode === "replace" ? Object.values(state.entities).filter((e) => !prep.tables.some((t) => t.name === e.name)).length : 0;
+    const what = [];
+    if (prep.tables.length - existing) what.push((prep.tables.length - existing) + " new table" + (prep.tables.length - existing === 1 ? "" : "s"));
+    if (existing) what.push(existing + " existing table" + (existing === 1 ? "" : "s") + " updated");
+    if (removing) what.push(removing + " table" + (removing === 1 ? "" : "s") + " removed");
+    box.appendChild(el("div", removing ? "impwarn" : "", { textContent: "This will: " + (what.join(", ") || "change nothing") + "." }));
+    const notes = [...(impResult.warnings || []), ...prep.notes];
+    if (notes.length) {
+      const ul = el("ul", "impnotes");
+      notes.slice(0, 6).forEach((n) => ul.appendChild(el("li", "", { textContent: n })));
+      if (notes.length > 6) ul.appendChild(el("li", "", { textContent: "… and " + (notes.length - 6) + " more." }));
+      box.appendChild(ul);
+    }
+    impResult.plan = plan; impResult.mode = mode;
+    $("impGo").disabled = !plan.ops.length;
+    $("impGo").textContent = removing ? "Import and replace" : "Import";
+  }
+  const schedulePreview = () => { clearTimeout(impTimer); impTimer = setTimeout(previewImport, 250); };
+  $("impText").addEventListener("input", schedulePreview);
+  $("impFmt").addEventListener("change", previewImport);
+  document.querySelectorAll('input[name="impMode"]').forEach((r) => r.addEventListener("change", previewImport));
+  $("impFile").addEventListener("change", () => {
+    const f = $("impFile").files[0]; if (!f) return;
+    if (f.size > 2_000_000) { $("impPreview").className = "imppreview err"; $("impPreview").textContent = "That file is over 2 MB; import a smaller one."; return; }
+    const ext = (f.name.split(".").pop() || "").toLowerCase();
+    $("impFmt").value = ext === "sql" ? "sql" : ext === "dbml" ? "dbml" : "auto";
+    $("impFileName").textContent = f.name;
+    f.text().then((t) => { $("impText").value = t; previewImport(); });
+    $("impFile").value = "";
+  });
+  $("importBtn").addEventListener("click", () => {
+    if (!canEdit()) return toast("You can only view this canvas.");
+    if (!Object.keys(state.entities).length) document.querySelector('input[name="impMode"][value="merge"]').checked = true;
+    $("impDlg").showModal(); previewImport(); $("impText").focus();
+  });
+  $("impCancel").addEventListener("click", () => $("impDlg").close());
+  $("impGo").addEventListener("click", () => {
+    previewImport(); // re-check against the canvas as it is right now
+    if (!impResult || !impResult.plan || !impResult.plan.ops.length) return;
+    const { plan } = impResult;
+    leaveField();
+    batching = true;
+    try { for (const op of plan.ops) { if (op.action === "set") put(op.col, op.id, op.data); else if (op.action === "patch") patch(op.col, op.id, op.data); else if (op.action === "delete") del(op.col, op.id); } }
+    finally { batching = false; }
+    render();
+    $("impDlg").close(); $("impText").value = ""; $("impFileName").textContent = "";
+    const summary = [plan.added && plan.added + " added", plan.changed && plan.changed + " changed", plan.removed && plan.removed + " removed"].filter(Boolean).join(", ");
+    if (plan.added > 2) toastAction("Imported: " + summary + ".", "Tidy up", () => $("tidyBtn").click());
+    else toast("Imported: " + summary + ".");
+    setTimeout(fitAll, 80);
   });
   render();
 
@@ -1811,7 +1989,7 @@ body.guest #canvasesBtn { display: none; }
         markActive(msg.by);
         if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
-        render();
+        scheduleRender(); // many changes at once (an import, an AI edit) redraw once
       } else if (msg.type === "drag") {
         markActive(msg.by);
         if (msg.done) delete remoteDrag[msg.id]; else remoteDrag[msg.id] = { x: msg.x, y: msg.y };

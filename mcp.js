@@ -4,7 +4,7 @@
 // The assistant acts as the token's owner, with that person's role on each canvas (view / edit / admin).
 "use strict";
 
-const schema = require("./schema-code.js");
+const schema = require("./public/schema-code.js");
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const CODE_HELP = "Comodel code: one block per table.\n" +

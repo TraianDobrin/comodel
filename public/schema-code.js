@@ -1,9 +1,13 @@
-// Comodel's schema code, SQL and "apply code" on the server (used by the MCP endpoint).
+// Comodel's schema code, SQL and "apply code": used by the server (MCP endpoint) and in the browser (import/export).
 // Same rules as the Code panel and the SQL button in public/index.html; keep the two in step.
 //
 //   table_name {
 //     column type [pk] [not null] [> other_table.column]
 //   }
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api; else root.ComodelSchema = api;
+})(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
 const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
@@ -203,4 +207,13 @@ function checkRefs(st, tables) {
   }
 }
 
-module.exports = { TYPES, schemaToCode, parseCode, planCode, checkRefs, buildSql };
+// A canvas as a list of tables (the shape parseCode returns), straight from the canvas, for exporting.
+function tablesOf(st) {
+  return tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", cols: attrsOf(st, eid).map(([, a]) => {
+    const r = a.fk && a.ref && st.attrs[a.ref];
+    return { name: a.name || "column", type: TYPES.includes(a.type) ? a.type : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, ref: r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null };
+  }) }));
+}
+
+return { TYPES, IDENT, schemaToCode, parseCode, planCode, checkRefs, buildSql, tablesOf };
+});
