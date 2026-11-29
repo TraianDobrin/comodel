@@ -2,6 +2,21 @@
 
 Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
 
+## Using the board
+- **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
+- **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.
+- **Relationships:** set a column to **FK** and pick the column it points to. Lines are drawn from the FKs, with crow's-foot ends (bar = one, fork = many). Hover a line to see which columns it joins.
+- **Code:** the **Code** button opens the schema as text. Edit it and press **Apply** (Ctrl+Enter):
+
+      memories {
+        user_id uuid pk > pop_participants.user_id
+        pop_id uuid pk > pop_participants.pop_id
+        photo_path text
+      }
+
+  `pk` marks key columns, `> table.column` makes a foreign key. Tables and columns are matched by name, so
+  positions are kept; renaming a table in the code replaces it (it moves to the right of the board).
+
 ## Run locally
     npm install
     npm start
