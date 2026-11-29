@@ -65,7 +65,7 @@ form:focus-within { border-color: var(--accent); }
 <script src="/analytics.js" async></script>
 </head>
 <body>
-<header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto" id="themePick"></span><span id="account"></span></header>
+<header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto"></span><a id="statsLink" href="/stats" hidden style="border:1px solid var(--line); border-radius:7px; padding:7px 12px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Stats</a><span id="themePick"></span><span id="account"></span></header>
 <main>
   <h1>Canvases</h1>
   <p class="sub">Canvases you're on. Each has its own people and roles: open one and use <b>Share</b> (admins) to add people.</p>
@@ -154,7 +154,11 @@ form:focus-within { border-color: var(--accent); }
   });
   SBTheme.mount($("themePick"));
   // wait for sign-in (redirects to /login if needed), then show the account menu and the list
-  SBAuth.ready.then(() => { SBAuth.mountMenu($("account")); load(); });
+  SBAuth.ready.then(() => {
+    SBAuth.mountMenu($("account")); load();
+    // site admins get a Stats link
+    SBAuth.authFetch("/api/me").then((r) => r.json()).then((me) => { if (me && me.siteAdmin) $("statsLink").hidden = false; }).catch(() => {});
+  });
 })();
 </script>
 </body>

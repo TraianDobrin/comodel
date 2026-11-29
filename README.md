@@ -35,6 +35,13 @@ Each canvas has its own people, each with a role:
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
   The main canvas can't be deleted.
 
+## Site stats (/stats)
+Only site admins (Supabase table `site_admins`; just the owner) can open `/stats` (also linked from Canvases).
+It shows visitors today / 7 days / 30 days, page views, accounts, people active on canvases, a 30-day chart,
+and tables of people and canvases. Counted by the server (ad blockers can't hide visits): each browser gets an
+anonymous `sbv` cookie, no IP addresses are stored, obvious bots are skipped. Data: `site_events` (see
+`supabase-stats.sql`); locally `boards/events.jsonl`.
+
 ## Visitor counts (GoatCounter)
 Visits are counted with [GoatCounter](https://www.goatcounter.com) (no cookies, no personal data).
 Set `GOATCOUNTER_CODE` in Render to your GoatCounter name (e.g. `schemaboard` for `schemaboard.goatcounter.com`)

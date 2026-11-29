@@ -186,6 +186,7 @@ async function flush(b) {
 // Render stops the server with SIGTERM on deploys and sleep: save every canvas before exiting.
 for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => {
   await Promise.all([...boards.values()].map((b) => { clearTimeout(b.timer); b.dirty = b.dirty || b.timer != null; b.saving = false; return flush(b); }));
+  await flushEvents().catch(() => {});
   process.exit(0);
 });
 
@@ -226,6 +227,101 @@ async function requireUser(req, res) {
   try { u = await verifyToken(bearerOf(req)); } catch (e) { console.error("Auth check failed:", e.message); }
   if (!u) { sendJson(res, 401, { error: "Please sign in." }); return null; }
   return u;
+}
+
+// ---- site stats: a visit log kept by the server (ad blockers can't stop it), shown on /stats to site admins ----
+// Each browser gets a random visitor id in a first-party cookie; no IP address is stored. Obvious bots are skipped.
+const EVENTS_FILE = path.join(BOARDS_DIR, "events.jsonl");
+const SITE_ADMIN_IDS = String(process.env.SITE_ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
+const BOT_UA = /bot|crawl|spider|slurp|curl|wget|python|httpclient|axios|node-fetch|go-http|java\/|monitor|uptime|pingdom|headless|lighthouse|preview|facebookexternalhit|embedly/i;
+let eventBuf = [];
+function logEvent(e) {
+  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null });
+  if (eventBuf.length > 500) flushEvents();
+}
+async function flushEvents() {
+  if (!eventBuf.length) return;
+  const batch = eventBuf; eventBuf = [];
+  try {
+    if (supabase) await supabase("POST", "site_events", batch, "return=minimal");
+    else { await fs.promises.mkdir(BOARDS_DIR, { recursive: true }); await fs.promises.appendFile(EVENTS_FILE, batch.map((x) => JSON.stringify(x)).join("\n") + "\n"); }
+  } catch (e) { console.error("Couldn't save visit log:", e.message); if (eventBuf.length < 5000) eventBuf = batch.concat(eventBuf); }
+}
+setInterval(flushEvents, 10000).unref();
+// The visitor id from the cookie (set one if this browser has none yet).
+function visitorOf(req, res) {
+  const m = /(?:^|;\s*)sbv=([A-Za-z0-9_-]{8,40})/.exec(req.headers.cookie || "");
+  if (m) return m[1];
+  if (!res) return null;
+  const id = crypto.randomBytes(12).toString("base64url");
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", `sbv=${id}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`);
+  return id;
+}
+const isBot = (req) => { const ua = String(req.headers["user-agent"] || ""); return !ua || BOT_UA.test(ua) || req.headers.purpose === "prefetch" || /prefetch|prerender/i.test(String(req.headers["sec-purpose"] || "")); };
+function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor }); }
+
+async function loadEvents(sinceIso) {
+  if (supabase) {
+    const out = [];
+    for (let off = 0; off < 200000; off += 10000) { // pages of 10k rows
+      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=at,kind,page,visitor,user_id,canvas_id&order=at.asc&limit=10000&offset=${off}`);
+      out.push(...rows); if (rows.length < 10000) break;
+    }
+    return out;
+  }
+  try { return fs.readFileSync(EVENTS_FILE, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.at >= sinceIso); } catch { return []; }
+}
+async function isSiteAdmin(user) {
+  if (!AUTH) return true; // local runs without accounts: it's your own computer
+  if (!user || !user.id) return false;
+  if (SITE_ADMIN_IDS.includes(user.id)) return true;
+  if (supabase) return (await supabase("GET", `site_admins?user_id=eq.${user.id}&select=user_id`)).length > 0;
+  return false;
+}
+async function accountsList() {
+  if (supabase) return (await supabase("GET", "profiles?select=id,display_name,color,created_at")).map((p) => ({ id: p.id, name: p.display_name, color: p.color, created_at: p.created_at }));
+  return [...profileCache.entries()].map(([id, p]) => ({ id, name: p.name, color: p.color, created_at: null }));
+}
+// Everything the Stats page shows, for the last 30 days (days are UTC).
+async function buildStats() {
+  const DAY = 86400000, now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const since = new Date(Date.parse(today) - 29 * DAY).toISOString();
+  await flushEvents();
+  const [events, accounts, canvases] = await Promise.all([loadEvents(since), accountsList(), store.list()]);
+  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.parse(since) + i * DAY).toISOString().slice(0, 10));
+  const daily = Object.fromEntries(days.map((d) => [d, { visitors: new Set(), people: new Set(), opens: 0, views: 0 }]));
+  const within = (iso, n) => Date.parse(iso) >= Date.parse(today) - (n - 1) * DAY;
+  const v7 = new Set(), v30 = new Set(), vToday = new Set(), p7 = new Set(), pages = {};
+  const perUser = {}, perCanvas = {};
+  let views30 = 0;
+  for (const e of events) {
+    const day = String(e.at).slice(0, 10), d = daily[day]; if (!d) continue;
+    if (e.kind === "page") {
+      views30++; d.views++; pages[e.page || "other"] = (pages[e.page || "other"] || 0) + 1;
+      if (e.visitor) { d.visitors.add(e.visitor); v30.add(e.visitor); if (within(e.at, 7)) v7.add(e.visitor); if (day === today) vToday.add(e.visitor); }
+    } else if (e.kind === "canvas_open") {
+      d.opens++;
+      if (e.user_id) { d.people.add(e.user_id); if (within(e.at, 7)) p7.add(e.user_id); }
+      if (e.user_id) { const pu = (perUser[e.user_id] = perUser[e.user_id] || { opens: 0, last: null, canvases: new Set() }); pu.opens++; pu.last = e.at; if (e.canvas_id) pu.canvases.add(e.canvas_id); }
+      if (e.canvas_id) { const pc = (perCanvas[e.canvas_id] = perCanvas[e.canvas_id] || { opens: 0, people: new Set(), last: null }); pc.opens++; pc.last = e.at; if (e.user_id) pc.people.add(e.user_id); }
+    }
+  }
+  return {
+    generated_at: new Date(now).toISOString(), today,
+    tiles: {
+      visitorsToday: vToday.size, visitors7: v7.size, visitors30: v30.size, pageViews30: views30,
+      accounts: accounts.length, newAccounts7: accounts.filter((a) => a.created_at && within(a.created_at, 7)).length,
+      activePeople7: p7.size, canvases: canvases.length,
+    },
+    pages,
+    daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
+    people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
+      .sort((x, y) => (y.lastSeen || "").localeCompare(x.lastSeen || "") || y.opens30 - x.opens30),
+    canvases: canvases.map((c) => ({ name: c.name, main: c.main, opens30: (perCanvas[c.id] || {}).opens || 0, people30: perCanvas[c.id] ? perCanvas[c.id].people.size : 0, lastOpened: (perCanvas[c.id] || {}).last || null }))
+      .sort((x, y) => y.opens30 - x.opens30 || (y.lastOpened || "").localeCompare(x.lastOpened || "")),
+  };
 }
 
 // ---- live updates to people already on a canvas when their access changes ----
@@ -402,9 +498,24 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 405, { error: "Not allowed." });
   }
 
-  if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) return serveFile(res, "index.html");
-  if (p === "/boards" || p === "/boards/") return serveFile(res, "boards.html");
-  if (p === "/login" || p === "/login/") return serveFile(res, "login.html");
+  // Site stats (site admins only).
+  if (p === "/api/me" && req.method === "GET") {
+    const user = await requireUser(req, res); if (!user) return;
+    let siteAdmin = false; try { siteAdmin = await isSiteAdmin(user); } catch (e) { console.error(e.message); }
+    return sendJson(res, 200, { siteAdmin });
+  }
+  if (p === "/api/stats" && req.method === "GET") {
+    const user = await requireUser(req, res); if (!user) return;
+    try { if (!(await isSiteAdmin(user))) return sendJson(res, 403, { error: "Only site admins can see stats." }); }
+    catch (e) { return fail(res, e, "Couldn't check your access."); }
+    try { return sendJson(res, 200, await buildStats()); } catch (e) { return fail(res, e, "Couldn't load the stats."); }
+  }
+
+  // Pages (each visit is logged for the Stats page).
+  if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { logPage(req, res, "board"); return serveFile(res, "index.html"); }
+  if (p === "/boards" || p === "/boards/") { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
+  if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }
+  if (p === "/stats" || p === "/stats/") { visitorOf(req, res); return serveFile(res, "stats.html"); }
   return serveFile(res, p.slice(1));
 });
 
@@ -421,7 +532,10 @@ function sendPeers(b) {
 
 // With accounts on, the first message on a socket must be { type: "auth", token }.
 wss.on("connection", (ws, req) => {
-  const id = new URL(req.url, "http://x").searchParams.get("board") || MAIN_ID;
+  const q = new URL(req.url, "http://x").searchParams;
+  const id = q.get("board") || MAIN_ID;
+  ws.visitor = visitorOf(req, null);
+  ws.reconnect = q.get("r") === "1"; // the page reconnecting after a drop isn't a new visit
   if (!validId(id)) { send(ws, { type: "missing" }); return ws.close(); }
   if (!AUTH) return join(ws, id, null);
   const timer = setTimeout(() => { send(ws, { type: "auth_failed" }); ws.close(); }, 10000);
@@ -454,6 +568,7 @@ async function join(ws, id, user) {
   clearTimeout(b.unloadTimer);
   b.clients.add(ws);
   send(ws, { type: "init", state: b.state, board: { id, name: nameOf(id, b.state) }, role });
+  if (!ws.reconnect) logEvent({ kind: "canvas_open", user_id: user && user.id, canvas_id: id, visitor: ws.visitor });
   sendPeers(b);
 
   ws.on("message", (raw) => {

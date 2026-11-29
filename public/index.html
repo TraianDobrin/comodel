@@ -1076,7 +1076,7 @@ body.readonly .empty { display: none; }
   // ---------- which canvas: /b/<id>, or the main canvas at / ----------
   const boardMatch = location.pathname.match(/^\/b\/([A-Za-z0-9_-]{1,40})\/?$/);
   const BOARD = boardMatch ? boardMatch[1] : "";
-  let boardMissing = false;
+  let boardMissing = false, connectedOnce = false;
   function showBoardName(name) {
     if (document.activeElement !== $("boardName")) $("boardName").value = name;
     document.title = name + " · Schema Board";
@@ -1204,7 +1204,9 @@ body.readonly .empty { display: none; }
 
   function connect() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
-    ws = new WebSocket(proto + location.host + "/ws" + (BOARD ? "?board=" + encodeURIComponent(BOARD) : ""));
+    const q = new URLSearchParams(); if (BOARD) q.set("board", BOARD); if (connectedOnce) q.set("r", "1"); // r=1: reconnect, not a new visit
+    ws = new WebSocket(proto + location.host + "/ws" + (q.toString() ? "?" + q : ""));
+    connectedOnce = true;
     $("status").textContent = "connecting…";
     const sock = ws;
     ws.onopen = async () => {
