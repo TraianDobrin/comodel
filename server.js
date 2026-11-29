@@ -34,6 +34,8 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const AUTH = !!(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const MAIN_ID = process.env.BOARD_ID || "main";
 // The site's own address (e.g. comodel.app). Pages opened on the old Render address are sent there, same path.
+// A canvas shared with anyone who has the link, shown as "See an example" on the landing page (optional).
+const DEMO_CANVAS = /^[A-Za-z0-9_-]{1,40}$/.test(process.env.DEMO_CANVAS || "") ? process.env.DEMO_CANVAS : "";
 const CANONICAL_HOST = /^[a-z0-9.-]+$/i.test(process.env.CANONICAL_HOST || "") ? process.env.CANONICAL_HOST.toLowerCase() : "";
 const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
 const COLS = ["entities", "attrs", "links"];
@@ -429,8 +431,8 @@ const serveFile = (res, rel) => {
   if (!full.startsWith(path.join(__dirname, "public"))) { res.writeHead(403); return res.end(); }
   fs.readFile(full, (err, buf) => {
     if (err) { res.writeHead(404); return res.end("Not found"); }
-    const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" }[path.extname(full)] || "application/octet-stream";
-    res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
+    const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml" }[path.extname(full)] || "application/octet-stream";
+    res.writeHead(200, { "Content-Type": type, ...(/\.(svg|png)$/.test(full) ? { "Cache-Control": "public, max-age=86400" } : {}) });
     res.end(buf);
   });
 };
@@ -462,7 +464,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === "/config.js") {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
-    return res.end("window.SB_CONFIG = " + JSON.stringify(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }) + ";");
+    return res.end("window.SB_CONFIG = " + JSON.stringify({ ...(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }), demo: DEMO_CANVAS || null }) + ";");
   }
 
   // List: only the canvases you're a member of, with your role.
@@ -629,9 +631,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Pages (each visit is logged for the Stats page).
-  // Home: with accounts on, the site's address opens your canvases (or sign-in); canvases are at /b/<id>
-  // (the first one at /b/main), so a canvas shared with anyone who has the link never opens by accident here.
-  if (p === "/" && AUTH) { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
+  // Home: with accounts on, the site's address is the landing page (signed-in people go on to their canvases);
+  // canvases are at /b/<id>, so a canvas shared with anyone who has the link never opens by accident here.
+  if (p === "/" && AUTH) { logPage(req, res, "home"); return serveFile(res, "landing.html"); }
+  // For search engines: only the landing and sign-in pages are worth listing.
+  if (p === "/robots.txt") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "",
+      "Sitemap: https://" + (CANONICAL_HOST || req.headers.host) + "/sitemap.xml", ""].join("\n"));
+  }
+  if (p === "/sitemap.xml") {
+    res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8" });
+    return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://' + (CANONICAL_HOST || req.headers.host) + '/</loc></url></urlset>\n');
+  }
   if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { logPage(req, res, "board"); return serveFile(res, "index.html"); }
   if (p === "/boards" || p === "/boards/") { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
   if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }

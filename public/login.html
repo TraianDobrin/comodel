@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Comodel: design database schemas together, live. Tables, keys and links on a shared canvas.">
 <title>Sign in · Comodel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
 /* Layout: the dotted board background with one centred card: a sign-in / create-account switch above the form. */
@@ -121,6 +122,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   $("tabUp").addEventListener("click", () => tab(true));
   $("forgot").addEventListener("click", () => { show("reset"); $("resetEmail").value = $("inEmail").value; $("resetEmail").focus(); });
   $("backIn").addEventListener("click", () => tab(false));
+  if (new URLSearchParams(location.search).get("mode") === "signup") tab(true); // "Create account" links on the landing page
 
   let recovering = false;
   client.auth.onAuthStateChange((event) => {

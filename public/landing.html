@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comodel · Design database schemas together, live</title>
+<meta name="description" content="Comodel is a shared canvas for designing database schemas with your team: tables, primary and foreign keys, and relationships, edited together in real time. Export to SQL when you're ready.">
+<link rel="canonical" href="https://comodel.app/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Comodel">
+<meta property="og:url" content="https://comodel.app/">
+<meta property="og:title" content="Comodel · Design database schemas together, live">
+<meta property="og:description" content="A shared canvas for tables, keys and relationships. Sketch your data model with your team in real time.">
+<meta property="og:image" content="https://comodel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+  // Already signed in on this browser? Go straight to your canvases (Supabase keeps the session in localStorage).
+  try { for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i))) { location.replace("/boards"); break; } } catch (e) {}
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Landing page for people who aren't signed in: header, hero (pitch + a drawing of a board), features, steps, closing call to action. */
+:root {
+  --bg: #eef2f3; --grid: #c9d3d6; --surface: #ffffff; --ink: #1b2630; --muted: #5d6b75; --line: #d5dde0;
+  --accent: #0d7480; --accent-soft: #d8eef0; --pk: #b86a00; --pk-soft: #fbf0e0; --rel: #3f5563;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --pk: #f0a640; --pk-soft: #33281a; --rel: #9fb4c0; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --pk: #f0a640; --pk-soft: #33281a; --rel: #9fb4c0; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+.wrap { width: min(1120px, 100%); margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+
+/* header */
+.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.top .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
+.logo { display: flex; align-items: center; gap: 9px; text-decoration: none; font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+.logo img { width: 26px; height: 26px; }
+.top .grow { flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 9px 15px; font: 500 14px var(--font-body); text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.big { padding: 13px 20px; font-size: 15.5px; border-radius: 10px; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { border-color: var(--line); }
+.btn:focus-visible, .logo:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* hero */
+.hero { padding: 64px 0 40px; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; align-items: center; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 500 12.5px var(--font-mono); color: var(--accent); background: var(--accent-soft); padding: 5px 10px; border-radius: 999px; }
+.eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+h1 { font-family: var(--font-display); font-size: clamp(34px, 5vw, 54px); line-height: 1.04; letter-spacing: -0.025em; margin: 18px 0 16px; text-wrap: balance; }
+h1 em { font-style: normal; color: var(--accent); }
+.lead { font-size: 17.5px; color: var(--muted); margin: 0 0 26px; max-width: 34em; text-wrap: pretty; }
+.ctas { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.small { margin-top: 14px; font-size: 13px; color: var(--muted); }
+.small a { color: var(--accent); }
+
+/* drawing of a board */
+.frame { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.12); overflow: hidden; }
+.framebar { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.framebar b { font-family: var(--font-display); font-weight: 600; }
+.framebar .live { font: 11px var(--font-mono); color: var(--accent); }
+.framebar .who { margin-left: auto; display: flex; }
+.framebar .who span { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface); margin-left: -6px; color: #fff; font: 600 9.5px var(--font-body); display: grid; place-items: center; }
+.mock { display: block; width: 100%; height: auto; background: var(--bg); }
+.mock .card { fill: var(--surface); stroke: var(--line); }
+.mock .sep { stroke: var(--line); }
+.mock .pkrow { fill: var(--pk-soft); }
+.mock .tname { font: 600 12.5px var(--font-display); fill: var(--ink); }
+.mock .col { font: 11px var(--font-mono); fill: var(--ink); }
+.mock .typ { font: 10.5px var(--font-mono); fill: var(--muted); }
+.mock .pk { font: 600 9px var(--font-mono); fill: var(--pk); }
+.mock .fk { font: 600 9px var(--font-mono); fill: var(--accent); }
+.mock .rel { fill: none; stroke: var(--rel); stroke-width: 1.6; }
+.mock .relhi { fill: none; stroke: var(--accent); stroke-width: 2; }
+.mock .dots { fill: var(--grid); }
+.mock .tag { font: 600 10.5px var(--font-body); fill: #fff; }
+
+/* sections */
+section { padding: 56px 0; }
+.kicker { font: 500 12.5px var(--font-mono); color: var(--accent); letter-spacing: .02em; margin: 0 0 8px; }
+h2 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 30px; max-width: 22em; text-wrap: balance; }
+.features { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.feature { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.feature .ic { width: 36px; height: 36px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; margin-bottom: 14px; }
+.feature h3 { font-family: var(--font-display); font-size: 17px; margin: 0 0 6px; letter-spacing: -0.01em; }
+.feature p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; counter-reset: step; list-style: none; padding: 0; margin: 0; }
+.steps li { border-top: 2px solid var(--line); padding-top: 16px; }
+.steps li::before { counter-increment: step; content: "0" counter(step); display: block; font: 500 13px var(--font-mono); color: var(--accent); margin-bottom: 6px; }
+.steps b { display: block; font-family: var(--font-display); font-size: 18px; margin-bottom: 4px; }
+.steps span { color: var(--muted); font-size: 14.5px; }
+.closing { text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 48px 24px; background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px; }
+.closing h2 { margin: 0 auto 12px; }
+.closing p { color: var(--muted); margin: 0 auto 24px; max-width: 32em; }
+.closing .ctas { justify-content: center; }
+footer { padding: 28px 0 40px; color: var(--muted); font-size: 13.5px; }
+footer .wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+footer .grow { flex: 1; }
+footer a { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .hero { padding-top: 40px; }
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .features, .steps { grid-template-columns: minmax(0, 1fr); }
+  .top .signin { display: none; }
+  .hero .ctas .btn { flex: 1 1 100%; }
+  section { padding: 40px 0; }
+}
+</style>
+<script src="/theme.js"></script>
+<script src="/analytics.js" async></script>
+<script src="/config.js"></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/"><img src="/favicon.svg" alt="">Comodel</a>
+    <span class="grow"></span>
+    <span id="themePick"></span>
+    <a class="btn ghost signin" href="/login?next=%2Fboards">Sign in</a>
+    <a class="btn primary" href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Create account</a>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <span class="eyebrow"><span class="dot"></span>Database design, together</span>
+        <h1>Design your data model <em>together</em>, live.</h1>
+        <p class="lead">Comodel is a shared canvas for tables, keys and relationships. Invite your team, sketch the schema at the same time, and take it out as SQL when you're happy with it.</p>
+        <div class="ctas">
+          <a class="btn primary big" href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Start your first model
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <a class="btn big" id="demoBtn" hidden>See an example</a>
+        </div>
+        <p class="small">Already have an account? <a href="/login?next=%2Fboards">Sign in</a></p>
+      </div>
+
+      <div class="frame" aria-label="A Comodel canvas: four tables (users, projects, project_members, tasks) joined by relationship lines, with two people editing">
+        <div class="framebar">
+          <b>Team project</b><span class="live">live</span>
+          <span class="who" aria-hidden="true"><span style="background:#7a4fd1">A</span><span style="background:#c2410c">B</span><span style="background:#0d7480">Y</span></span>
+        </div>
+        <svg class="mock" viewBox="0 0 640 380" role="img" aria-hidden="true">
+          <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="dots"/></pattern></defs>
+          <rect width="640" height="380" fill="url(#dots)"/>
+
+          <!-- relationship lines (crow's foot = many, bar = one) -->
+          <path class="relhi" d="M396 209 C430 209 416 69 450 69"/>
+          <path class="relhi" d="M406 209 L396 203 M406 209 L396 209 M406 209 L396 215 M442 63 L442 75"/>
+          <path class="rel" d="M226 231 C200 231 210 85 184 85"/>
+          <path class="rel" d="M216 231 L226 225 M216 231 L226 231 M216 231 L226 237 M192 79 L192 91"/>
+          <path class="rel" d="M450 295 C416 295 416 69 450 69"/>
+          <path class="rel" d="M440 295 L450 289 M440 295 L450 295 M440 295 L450 301"/>
+
+          <!-- users -->
+          <rect class="card" x="24" y="44" width="160" height="104" rx="8"/>
+          <text class="tname" x="36" y="64">users</text>
+          <line class="sep" x1="24" y1="74" x2="184" y2="74"/>
+          <rect class="pkrow" x="25" y="74.5" width="158" height="21.5"/>
+          <text class="pk" x="34" y="89">PK</text><text class="col" x="56" y="89">id</text><text class="typ" x="174" y="89" text-anchor="end">uuid</text>
+          <text class="col" x="56" y="111">name</text><text class="typ" x="174" y="111" text-anchor="end">text</text>
+          <text class="col" x="56" y="133">email</text><text class="typ" x="174" y="133" text-anchor="end">text</text>
+
+          <!-- projects -->
+          <rect class="card" x="450" y="28" width="160" height="104" rx="8"/>
+          <text class="tname" x="462" y="48">projects</text>
+          <line class="sep" x1="450" y1="58" x2="610" y2="58"/>
+          <rect class="pkrow" x="451" y="58.5" width="158" height="21.5"/>
+          <text class="pk" x="460" y="73">PK</text><text class="col" x="482" y="73">id</text><text class="typ" x="600" y="73" text-anchor="end">uuid</text>
+          <text class="col" x="482" y="95">name</text><text class="typ" x="600" y="95" text-anchor="end">text</text>
+          <text class="col" x="482" y="117">status</text><text class="typ" x="600" y="117" text-anchor="end">text</text>
+
+          <!-- project_members: composite key -->
+          <rect class="card" x="226" y="168" width="170" height="104" rx="8"/>
+          <text class="tname" x="238" y="188">project_members</text>
+          <line class="sep" x1="226" y1="198" x2="396" y2="198"/>
+          <rect class="pkrow" x="227" y="198.5" width="168" height="43.5"/>
+          <text class="pk" x="236" y="213">PK</text><text class="col" x="258" y="213">project_id</text><text class="typ" x="386" y="213" text-anchor="end">uuid</text>
+          <text class="pk" x="236" y="235">PK</text><text class="col" x="258" y="235">user_id</text><text class="typ" x="386" y="235" text-anchor="end">uuid</text>
+          <text class="col" x="258" y="257">role</text><text class="typ" x="386" y="257" text-anchor="end">text</text>
+
+          <!-- tasks -->
+          <rect class="card" x="450" y="232" width="160" height="126" rx="8"/>
+          <text class="tname" x="462" y="252">tasks</text>
+          <line class="sep" x1="450" y1="262" x2="610" y2="262"/>
+          <rect class="pkrow" x="451" y="262.5" width="158" height="21.5"/>
+          <text class="pk" x="460" y="277">PK</text><text class="col" x="482" y="277">id</text><text class="typ" x="600" y="277" text-anchor="end">uuid</text>
+          <text class="fk" x="460" y="299">FK</text><text class="col" x="482" y="299">project_id</text><text class="typ" x="600" y="299" text-anchor="end">uuid</text>
+          <text class="col" x="482" y="321">title</text><text class="typ" x="600" y="321" text-anchor="end">text</text>
+          <text class="col" x="482" y="343">done</text><text class="typ" x="600" y="343" text-anchor="end">boolean</text>
+
+          <!-- two people working on it -->
+          <g transform="translate(334 286)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#7a4fd1" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+            <rect x="12" y="18" width="38" height="18" rx="9" fill="#7a4fd1"/><text class="tag" x="31" y="31" text-anchor="middle">Ana</text></g>
+          <g transform="translate(112 170)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#c2410c" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+            <rect x="12" y="18" width="38" height="18" rx="9" fill="#c2410c"/><text class="tag" x="31" y="31" text-anchor="middle">Ben</text></g>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <p class="kicker">What you get</p>
+      <h2>Everything a schema sketch needs, nothing it doesn't.</h2>
+      <div class="features">
+        <div class="feature">
+          <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></div>
+          <h3>Together, live</h3>
+          <p>Everyone on a canvas sees each change the moment it happens, and who else is there.</p>
+        </div>
+        <div class="feature">
+          <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg></div>
+          <h3>Keys and links, drawn for you</h3>
+          <p>Mark primary and foreign keys, composite keys included. The relationships appear with crow's-foot ends.</p>
+        </div>
+        <div class="feature">
+          <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg></div>
+          <h3>Code when you want it</h3>
+          <p>Edit the whole schema as text, or copy it out as SQL. Tidy up rearranges messy diagrams in one click.</p>
+        </div>
+        <div class="feature">
+          <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></div>
+          <h3>Share it like a doc</h3>
+          <p>Invite people as viewers, editors or admins, or let anyone with the link look or help, no account needed.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <p class="kicker">How it works</p>
+      <h2>From blank canvas to shared schema in a minute.</h2>
+      <ol class="steps">
+        <li><b>Create an account</b><span>Just a name, an email and a password.</span></li>
+        <li><b>Make a canvas</b><span>Add tables and columns, mark the keys, link the tables.</span></li>
+        <li><b>Bring your team</b><span>Share the link or invite people, and design it together.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="closing">
+        <h2>Ready to sketch your schema?</h2>
+        <p>Start with a blank canvas and invite the people who know the data.</p>
+        <div class="ctas"><a class="btn primary big" href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Start your first model</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>&copy; <span id="year"></span> Comodel</span>
+    <span class="grow"></span>
+    <a href="/login?next=%2Fboards">Sign in</a>
+    <a href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Create account</a>
+  </div>
+</footer>
+
+<script>
+  SBTheme.mount(document.getElementById("themePick"));
+  document.getElementById("year").textContent = new Date().getFullYear();
+  // "See an example": a canvas shared with anyone who has the link (set DEMO_CANVAS on the server).
+  const demo = (window.SB_CONFIG || {}).demo;
+  if (demo) { const b = document.getElementById("demoBtn"); b.href = "/b/" + encodeURIComponent(demo); b.hidden = false; }
+</script>
+</body>
+</html>

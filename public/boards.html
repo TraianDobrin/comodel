@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <title>Canvases · Comodel</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -156,6 +157,8 @@ form:focus-within { border-color: var(--accent); }
   // at the same time; the account menu appears when your profile arrives.
   SBAuth.signedIn.then(() => {
     load();
+    // just signed up from the landing page ("Start your first model"): ready to name the first canvas
+    if (new URLSearchParams(location.search).get("new") === "1") { $("newName").focus(); history.replaceState(null, "", "/boards"); }
     SBAuth.authFetch("/api/me").then((r) => r.json()).then((me) => { if (me && me.siteAdmin) $("statsLink").hidden = false; }).catch(() => {});
   });
   SBAuth.ready.then(() => SBAuth.mountMenu($("account")));

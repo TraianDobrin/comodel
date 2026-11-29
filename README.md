@@ -34,7 +34,9 @@ Each canvas has its own people, each with a role:
 
 ## Canvases
 - **`/boards`** lists every canvas and has **New canvas**. Each canvas has its own link, `/b/<id>`, and its own live room.
-- The site's address (`/`) opens your Canvases list (or sign-in). The first canvas is at `/b/main`; it's an ordinary canvas like any other. Click a canvas's name at the top to rename it.
+- The site's address (`/`) is the landing page (`public/landing.html`): what Comodel is, with Create account / Sign in.
+  Signed-in visitors go straight on to `/boards`. `robots.txt` and `sitemap.xml` list only the landing page for search engines;
+  `og.png` is the preview image when the link is shared. The first canvas is at `/b/main`; it's an ordinary canvas like any other. Click a canvas's name at the top to rename it.
 - Saved as one row per canvas in the Supabase `boards` table (locally: `schema.json` for the main canvas, `boards/<id>.json` for others).
 - A wrong `/b/...` link shows "This canvas doesn't exist" instead of creating one.
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
@@ -105,6 +107,7 @@ Anyone with the link can edit the board, so share it only with your team.
 | `SUPABASE_PUBLISHABLE_KEY` | Public key; turns on sign-in. |
 | `GOATCOUNTER_CODE` | Your GoatCounter name; turns on visitor counting. |
 | `CANONICAL_HOST` | The site's own domain (`comodel.app`); page visits to the old `*.onrender.com` address are redirected there. |
+| `DEMO_CANVAS` | Optional: id of a canvas shared with anyone who has the link; the landing page then shows **See an example**. |
 | `BOARD_ID` | Which row of `boards` to use (default `main`). |
 | `DATA_FILE` | Local save file (default `schema.json`). |
 | `PORT` | Set by Render automatically. |
