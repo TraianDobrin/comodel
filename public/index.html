@@ -67,6 +67,30 @@ a.btn { text-decoration: none; color: var(--ink); display: inline-flex; align-it
 .peer { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 10.5px; font-weight: 600; border: 2px solid var(--surface); margin-left: -7px; cursor: default; }
 .peer:first-child { margin-left: 0; }
 .peer.more { background: var(--muted); }
+/* other people's cursors (kept the same size at any zoom) and the table they're working in */
+.rcursor { position: absolute; z-index: 40; pointer-events: none; transform: scale(var(--inv, 1)); transform-origin: 0 0; transition: left .08s linear, top .08s linear; }
+.rcursor svg path { fill: var(--pc); }
+.rcursor-name { position: absolute; left: 14px; top: 17px; background: var(--pc); color: #fff; font: 600 11px var(--font-body); padding: 2px 7px; border-radius: 999px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.card.rfocus { outline: 2px solid var(--pc); outline-offset: 2px; }
+.ptag { position: absolute; left: -2px; bottom: 100%; margin-bottom: 4px; background: var(--pc); color: #fff; font: 600 11px var(--font-body); padding: 2px 8px; border-radius: 6px 6px 6px 0; white-space: nowrap; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .rcursor { transition: none; } }
+button.people { border: 0; background: transparent; padding: 3px 6px; border-radius: 8px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+button.people:hover, button.people[aria-expanded="true"] { background: var(--accent-soft); color: var(--ink); }
+button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.peer { overflow: hidden; transition: box-shadow .2s; }
+.peer img, .pp-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.peer.active { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring, var(--accent)); z-index: 1; }
+.peoplewrap { position: relative; display: inline-flex; }
+.peoplepop { position: absolute; top: calc(100% + 8px); z-index: 60; width: 280px; max-width: calc(100vw - 24px); max-height: 60vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
+.peoplepop .pp-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 6px 8px 4px; }
+.pp-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; }
+.pp-av { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 600; overflow: hidden; }
+.pp-av.active { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring, var(--accent)); }
+.pp-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pp-who b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-who small { color: var(--muted); font-size: 11.5px; }
+.pp-who small.live { color: var(--accent); }
+.pp-role { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .notice { font-size: 12px; padding: 6px 16px; background: var(--accent-soft); color: var(--ink); }
 .notice[hidden] { display: none !important; }
 
@@ -123,7 +147,7 @@ svg.links .tag .x { fill: var(--danger); }
 .icon:hover { background: var(--surface); color: var(--ink); }
 .icon.del:hover { color: var(--danger); }
 .attrs { display: flex; flex-direction: column; padding: 4px 0; }
-.row { display: grid; grid-template-columns: 22px 22px 1fr 82px 22px; align-items: center; gap: 2px; padding: 1px 6px; }
+.row { display: grid; grid-template-columns: 22px 22px 1fr 82px 18px 22px; align-items: center; gap: 2px; padding: 1px 6px; }
 .fk { border: 0; background: transparent; font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--line); padding: 2px 0; border-radius: 4px; }
 .fk.yes { color: var(--accent); }
 .ref { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--accent); padding: 0 0 3px; }
@@ -166,6 +190,11 @@ svg.links .tag .x { fill: var(--danger); }
 .row select { color: var(--muted); }
 .pk { border: 0; background: transparent; font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--line); padding: 2px 0; border-radius: 4px; }
 .pk.yes { color: var(--pk); }
+.nl { border: 0; background: transparent; font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--line); padding: 2px 0; border-radius: 4px; cursor: pointer; }
+.nl.yes { color: var(--accent); }
+.nl:hover { background: var(--accent-soft); }
+.row.inkey .nl { visibility: hidden; } /* key columns can never be empty */
+svg.links .rel circle.mark { fill: var(--bg); }
 .row .icon { width: 22px; height: 22px; font-size: 12px; opacity: .5; }
 .row:hover .icon { opacity: 1; }
 .add { border: 0; background: transparent; text-align: left; padding: 6px 12px 8px; font-size: 12px; color: var(--accent); font-weight: 500; }
@@ -215,7 +244,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 /* view-only: editing controls are hidden and the tables can't be changed */
 body.readonly #addEntity, body.readonly #linkMode, body.readonly #codeApply,
 body.readonly .card .add, body.readonly .card .icon, body.readonly .keyedit-btn, body.readonly .row .icon { display: none !important; }
-body.readonly .card input, body.readonly .card select, body.readonly .card .pk, body.readonly .card .fk { pointer-events: none; }
+body.readonly .card input, body.readonly .card select, body.readonly .card .pk, body.readonly .card .fk, body.readonly .card .nl { pointer-events: none; }
 body.readonly .card .head { cursor: default; }
 body.readonly .empty { display: none; }
 /* no-access screen */
@@ -268,7 +297,8 @@ body.guest #canvasesBtn { display: none; }
   <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Comodel</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
   <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
   <button class="btn" id="shareBtn" hidden>Share</button>
-  <span class="people" id="people" hidden><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></span>
+  <span class="peoplewrap"><button class="people" id="people" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="peoplePop" title="Who's on this canvas"><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></button>
+    <div class="peoplepop" id="peoplePop" role="dialog" aria-label="People on this canvas" hidden><div class="pp-head">On this canvas now</div><div id="peopleList"></div></div></span>
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
   <button class="btn" id="exportSql">SQL</button>
   <span id="themePick"></span>
@@ -296,7 +326,7 @@ body.guest #canvasesBtn { display: none; }
     <button class="btn primary" id="codeApply" title="Apply to the board (Ctrl+Enter)">Apply</button>
     <button class="icon" id="codeClose" title="Close" aria-label="Close code panel">&#10005;</button>
   </div>
-  <div class="codehelp">One block per table. Column: <code>name type</code>, then <code>pk</code> and/or <code>&gt; table.column</code> for a foreign key.</div>
+  <div class="codehelp">One block per table. Column: <code>name type</code>, then <code>pk</code>, <code>null</code> if it can be empty, and/or <code>&gt; table.column</code> for a foreign key.</div>
   <div class="codestale" id="codeStale" hidden>The board changed while you were typing. <button id="codeReload">Load latest</button></div>
   <textarea id="codeText" spellcheck="false" autocomplete="off" aria-label="Schema code"></textarea>
   <div class="codemsg" id="codeMsg" role="status"></div>
@@ -497,6 +527,7 @@ body.guest #canvasesBtn { display: none; }
     for (const id of Object.keys(cards)) if (!state.entities[id]) { cards[id].root.remove(); delete cards[id]; }
     for (const id of ids) renderCard(id);
     renderLinks();
+    if (focusBy && Object.keys(focusBy).length) paintFocus();
     if (boundsReady) updateBounds();
     if (codeOpen) codeBoardChanged();
   }
@@ -524,6 +555,11 @@ body.guest #canvasesBtn { display: none; }
       r.pk.setAttribute("aria-pressed", a.pk ? "true" : "false");
       r.fk.classList.toggle("yes", !!a.fk);
       r.fk.setAttribute("aria-pressed", a.fk ? "true" : "false");
+      const nullable = !!a.nullable && !a.pk;
+      r.nl.classList.toggle("yes", nullable);
+      r.nl.setAttribute("aria-pressed", nullable ? "true" : "false");
+      r.nl.title = nullable ? "Nullable: can be empty (NULL). Click to make it required." : "Required (NOT NULL). Click to allow empty values (nullable).";
+      r.nl.setAttribute("aria-label", "Nullable");
       r.refWrap.hidden = !a.fk;
       if (a.fk && document.activeElement !== r.ref) fillRefOptions(r.ref, aid, a.ref);
     });
@@ -572,7 +608,7 @@ body.guest #canvasesBtn { display: none; }
     cancel.addEventListener("click", closeKeyEditors);
     save.addEventListener("click", () => {
       const keySet = new Set(picks.filter(([, cb]) => cb.checked).map(([aid]) => aid));
-      for (const [aid] of picks) if (!!state.attrs[aid].pk !== keySet.has(aid)) patch("attrs", aid, { pk: keySet.has(aid) });
+      for (const [aid] of picks) if (!!state.attrs[aid].pk !== keySet.has(aid)) patch("attrs", aid, keySet.has(aid) && state.attrs[aid].nullable ? { pk: true, nullable: false } : { pk: keySet.has(aid) });
       if (topCb.checked) {
         const ordered = [...picks.filter(([aid]) => keySet.has(aid)), ...picks.filter(([aid]) => !keySet.has(aid))];
         ordered.forEach(([aid], i) => { if (state.attrs[aid].order !== i) patch("attrs", aid, { order: i }); });
@@ -643,7 +679,7 @@ body.guest #canvasesBtn { display: none; }
   function buildRow(aid) {
     const row = el("div", "row");
     const pk = el("button", "pk", { textContent: "PK", title: "Primary key (mark several columns for a composite key)" });
-    pk.addEventListener("click", () => patch("attrs", aid, { pk: !state.attrs[aid].pk }));
+    pk.addEventListener("click", () => { const a = state.attrs[aid]; patch("attrs", aid, !a.pk && a.nullable ? { pk: true, nullable: false } : { pk: !a.pk }); });
     const fk = el("button", "fk", { textContent: "FK", title: "Foreign key: points to a column in another table" });
     fk.addEventListener("click", () => {
       const a = state.attrs[aid];
@@ -663,6 +699,9 @@ body.guest #canvasesBtn { display: none; }
     type.setAttribute("aria-label", "Column type");
     TYPES.forEach((t) => type.appendChild(el("option", "", { value: t, textContent: t, title: t === "blob" ? "Binary data, e.g. a photo's bytes" : "" })));
     type.addEventListener("change", () => patch("attrs", aid, { type: type.value }));
+    // "?" = nullable: the column may be left empty (NULL). Off = required (NOT NULL). Key columns are always required.
+    const nl = el("button", "nl", { textContent: "?", type: "button" });
+    nl.addEventListener("click", () => { const a = state.attrs[aid]; if (!a.pk) patch("attrs", aid, { nullable: !a.nullable }); });
     const x = el("button", "icon del", { title: "Delete column", innerHTML: "&#10005;" });
     x.addEventListener("click", () => del("attrs", aid));
     const refWrap = el("div", "ref"); refWrap.hidden = true;
@@ -673,8 +712,8 @@ body.guest #canvasesBtn { display: none; }
       patch("attrs", aid, target ? { ref: ref.value, type: target.type || "int" } : { ref: ref.value });
     });
     refWrap.append(el("span", "", { textContent: "→" }), ref);
-    row.append(pk, fk, name, type, x, refWrap);
-    return { row, pk, fk, name, type, ref, refWrap };
+    row.append(pk, fk, name, type, nl, x, refWrap);
+    return { row, pk, fk, name, type, nl, ref, refWrap };
   }
 
   // Point where the line from the card centre toward (tx,ty) leaves the card box.
@@ -742,8 +781,10 @@ body.guest #canvasesBtn { display: none; }
     const hit = document.createElementNS(NS, "path"); hit.setAttribute("d", d); hit.setAttribute("class", "hit");
     const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); path.setAttribute("class", "curve");
     const cn = state.entities[rel.child].name, pn = state.entities[rel.parent].name;
+    // optional relationship: every FK column of it may be empty (NULL) -> "zero or one" at the parent end
+    const optional = rel.cols.every((c) => state.attrs[c] && state.attrs[c].nullable && !state.attrs[c].pk);
     const ti = document.createElementNS(NS, "title");
-    ti.textContent = rel.cols.map((c) => cn + "." + state.attrs[c].name).join(", ") + "  →  " + rel.refs.map((r) => pn + "." + state.attrs[r].name).join(", ") + (rel.one ? "   (one-to-one)" : "   (many-to-one)");
+    ti.textContent = rel.cols.map((c) => cn + "." + state.attrs[c].name).join(", ") + "  →  " + rel.refs.map((r) => pn + "." + state.attrs[r].name).join(", ") + (rel.one ? "   (one-to-one)" : "   (many-to-one)") + (optional ? ", optional" : "");
     g.append(ti, hit, path);
     // Ends: parent side = "one" (a bar); child side = "many" (crow's foot) or "one" (a bar).
     const mark = (x, y, s, many) => {
@@ -754,7 +795,13 @@ body.guest #canvasesBtn { display: none; }
         : `M${x + s * 9},${y - 7} L${x + s * 9},${y + 7} M${x + s * 14},${y - 7} L${x + s * 14},${y + 7}`);
       g.appendChild(p);
     };
-    mark(x1, yc, sc, !rel.one); mark(x2, yp, sp, false);
+    mark(x1, yc, sc, !rel.one);
+    if (optional) { // zero or one: a circle, then a bar
+      const ci = document.createElementNS(NS, "circle");
+      ci.setAttribute("class", "mark"); ci.setAttribute("cx", x2 + sp * 15); ci.setAttribute("cy", yp); ci.setAttribute("r", 4);
+      const bar = document.createElementNS(NS, "path"); bar.setAttribute("class", "mark"); bar.setAttribute("d", `M${x2 + sp * 7},${yp - 7} L${x2 + sp * 7},${yp + 7}`);
+      g.append(bar, ci);
+    } else mark(x2, yp, sp, false);
     // Cardinality as text too: "N" (or "1") at the child end, "1" at the parent end.
     const label = (x, y, s, text) => {
       const t = document.createElementNS(NS, "text");
@@ -763,7 +810,7 @@ body.guest #canvasesBtn { display: none; }
       t.setAttribute("text-anchor", "middle");
       t.textContent = text; g.appendChild(t);
     };
-    label(x1, yc, sc, rel.one ? "1" : "N"); label(x2, yp, sp, "1");
+    label(x1, yc, sc, rel.one ? "1" : "N"); label(x2, yp, sp, optional ? "0..1" : "1");
     // Hover: highlight the line and the two column rows it joins.
     const rows = () => [...rel.cols.map((c) => cards[rel.child]?.rows[c]?.row), ...rel.refs.map((r) => cards[rel.parent]?.rows[r]?.row)].filter(Boolean);
     g.addEventListener("pointerenter", () => { g.classList.add("hot"); rows().forEach((r) => r.classList.add("hot")); });
@@ -905,7 +952,7 @@ body.guest #canvasesBtn { display: none; }
       (auto[child] = auto[child] || []).push({ parent, unique: kind === "1:1" });
     }
     for (const [eid, e] of ents) {
-      const cols = attrsOf(eid).map(([, a]) => "  " + ident(a.name) + " " + sqlType(a.type) + (a.pk ? " NOT NULL" : ""));
+      const cols = attrsOf(eid).map(([, a]) => "  " + ident(a.name) + " " + sqlType(a.type) + (a.pk || !a.nullable ? " NOT NULL" : ""));
       const pks = attrsOf(eid).filter(([, a]) => a.pk).map(([, a]) => ident(a.name));
       const cons = [];
       if (pks.length) cons.push("  PRIMARY KEY (" + pks.join(", ") + ")");
@@ -976,6 +1023,7 @@ body.guest #canvasesBtn { display: none; }
     const cx = (stage.scrollLeft + ax) / zoom, cy = (stage.scrollTop + ay) / zoom; // canvas point under the anchor
     zoom = z;
     canvas.style.transform = "scale(" + z + ")";
+    world.style.setProperty("--inv", String(1 / z)); // cursors keep their size
     sizer.style.width = (maxX - minX) * z + "px"; sizer.style.height = (maxY - minY) * z + "px";
     stage.scrollLeft = cx * z - ax; stage.scrollTop = cy * z - ay;  // keep that point under the anchor
     updateBounds(); // zoomed out = more room needed around the tables
@@ -1188,7 +1236,7 @@ body.guest #canvasesBtn { display: none; }
 
   // ---------- schema as code (Eraser-style) ----------
   //   table_name {
-  //     column type [pk] [> other_table.column]
+  //     column type [pk] [null] [> other_table.column]
   //   }
   const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const tablesInOrder = () => Object.entries(state.entities).sort((a, b) => (a[1].created || 0) - (b[1].created || 0));
@@ -1199,6 +1247,7 @@ body.guest #canvasesBtn { display: none; }
       for (const [, a] of attrsOf(eid)) {
         let line = "  " + (a.name || "column") + " " + (TYPES.includes(a.type) ? a.type : "varchar");
         if (a.pk) line += " pk";
+        else if (a.nullable) line += " null";
         const r = a.fk && a.ref && state.attrs[a.ref];
         if (r && state.entities[r.entity]) line += " > " + state.entities[r.entity].name + "." + r.name;
         out.push(line);
@@ -1224,13 +1273,14 @@ body.guest #canvasesBtn { display: none; }
         seen.add(open[1]); cur = { name: open[1], line: n, cols: [] }; tables.push(cur); return;
       }
       if (!cur) fail("expected a table like  users {  but found \"" + line + "\".");
-      const m = line.match(/^(\S+)\s+(\S+)((?:\s+pk)?)\s*(?:>\s*([A-Za-z0-9_]+)\.([A-Za-z0-9_]+))?\s*$/i);
-      if (!m) fail("expected  name type [pk] [> table.column]  but found \"" + line + "\".");
-      const [, name, type, pk, rt, rc] = m;
+      const m = line.match(/^(\S+)\s+(\S+)((?:\s+pk)?)((?:\s+null)?)\s*(?:>\s*([A-Za-z0-9_]+)\.([A-Za-z0-9_]+))?\s*$/i);
+      if (!m) fail("expected  name type [pk] [null] [> table.column]  but found \"" + line + "\".");
+      const [, name, type, pk, nul, rt, rc] = m;
+      if (pk.trim() && nul.trim()) fail("\"" + name + "\" is a key column, so it can't be null.");
       if (!IDENT.test(name)) fail("\"" + name + "\" isn't a valid column name.");
       if (!TYPES.includes(type.toLowerCase())) fail("unknown type \"" + type + "\". Use one of: " + TYPES.join(", ") + ".");
       if (cur.cols.some((c) => c.name === name)) fail("table \"" + cur.name + "\" has two columns called \"" + name + "\".");
-      cur.cols.push({ name, type: type.toLowerCase(), pk: !!pk.trim(), ref: rt ? { table: rt, col: rc } : null, line: n });
+      cur.cols.push({ name, type: type.toLowerCase(), pk: !!pk.trim(), nullable: !!nul.trim(), ref: rt ? { table: rt, col: rc } : null, line: n });
     });
     if (cur) throw new Error("Line " + cur.line + ": table \"" + cur.name + "\" is missing its closing }.");
     for (const t of tables) for (const c of t.cols) if (c.ref) {
@@ -1276,12 +1326,13 @@ body.guest #canvasesBtn { display: none; }
       const orderChanged = t.cols.some((c, i) => before[i] !== aidOf[t.name + "." + c.name]) || before.length !== t.cols.length;
       t.cols.forEach((c, order) => {
         const aid = aidOf[t.name + "." + c.name];
-        const want = { entity: eid, name: c.name, type: c.type, pk: c.pk, order, fk: !!c.ref, ref: c.ref ? aidOf[c.ref.table + "." + c.ref.col] : "" };
+        const want = { entity: eid, name: c.name, type: c.type, pk: c.pk, nullable: c.nullable, order, fk: !!c.ref, ref: c.ref ? aidOf[c.ref.table + "." + c.ref.col] : "" };
         const have = state.attrs[aid];
         if (!have) { put("attrs", aid, want); ops.add++; return; }
         const diff = {};
         if (have.type !== want.type) diff.type = want.type;
         if (!!have.pk !== want.pk) diff.pk = want.pk;
+        if (!!have.nullable !== want.nullable) diff.nullable = want.nullable;
         if (!!have.fk !== want.fk || (want.fk && have.ref !== want.ref)) { diff.fk = want.fk; diff.ref = want.ref; }
         if (orderChanged && have.order !== order) diff.order = order; // only renumber when the order really changed
         if (Object.keys(diff).length) { patch("attrs", aid, diff); if (Object.keys(diff).some((k) => k !== "order")) ops.change++; }
@@ -1530,6 +1581,9 @@ body.guest #canvasesBtn { display: none; }
     };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "cursor") { showCursor(msg); return; }
+      if (msg.type === "focus") { setFocus(msg); return; }
+      if (msg.type === "gone") { forgetPresence(msg.sid); return; }
       if (msg.type === "auth_failed") { boardMissing = true; location.replace("/login?next=" + encodeURIComponent(location.pathname)); return; }
       if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed", msg.guest); return; }
       if (msg.type === "role") { applyRole(msg.role); toast("Your access changed: " + (ROLE_LABEL[msg.role] || msg.role).toLowerCase() + "."); return; }
@@ -1550,6 +1604,7 @@ body.guest #canvasesBtn { display: none; }
       if (msg.type === "error") { showNotice(msg.message || "Couldn't load this canvas."); return; }
       if (msg.type === "board" && msg.board) { showBoardName(msg.board.name); return; }
       if (msg.type === "init") {
+        forgetPresence(); // (re)joined: start with a clean slate
         if (msg.board) showBoardName(msg.board.name);
         applyRole(msg.role || "admin");
         state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {};
@@ -1557,10 +1612,12 @@ body.guest #canvasesBtn { display: none; }
         if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema
         if (codeOpen && !codeDirty) { codeShown = ""; $("codeText").value = ""; codeBoardChanged(); } // fill the code panel once the board is here
       } else if (msg.type === "op" && state[msg.col]) {
+        markActive(msg.by);
         if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
         render();
       } else if (msg.type === "drag") {
+        markActive(msg.by);
         if (msg.done) delete remoteDrag[msg.id]; else remoteDrag[msg.id] = { x: msg.x, y: msg.y };
         if (state.entities[msg.id]) { renderCard(msg.id); renderLinks(); }
       } else if (msg.type === "peers") {
@@ -1577,8 +1634,101 @@ body.guest #canvasesBtn { display: none; }
     };
   }
 
-  // Who's here: colored initials for each signed-in person (you first), or a count when accounts are off.
+  // ---------- live presence: other people's cursors, and which table each person is working in ----------
+  // Positions are canvas coordinates, so a cursor stays over the same table whatever each person's zoom and scroll.
+  const cursors = {};   // tab id -> { el, label, seen }
+  var focusBy = {};     // (var: render() may run before this line) tab id -> { id, name, color }
+  function showCursor(m) {
+    let c = cursors[m.sid];
+    if (m.hide) { if (c) c.el.hidden = true; return; }
+    if (!c) {
+      const node = el("div", "rcursor");
+      node.innerHTML = '<svg width="16" height="20" viewBox="0 0 16 20" aria-hidden="true"><path d="M1 1 L1 16 L5 12.5 L8.2 19 L10.8 17.8 L7.6 11.5 L13.5 11.5 Z" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+      const label = el("span", "rcursor-name");
+      node.appendChild(label); world.appendChild(node);
+      c = cursors[m.sid] = { el: node, label };
+    }
+    c.el.hidden = false; c.seen = Date.now();
+    c.el.style.setProperty("--pc", /^#[0-9a-fA-F]{6}$/.test(m.color || "") ? m.color : "#6b7785");
+    c.label.textContent = m.name || "Someone";
+    c.el.style.left = m.x + "px"; c.el.style.top = m.y + "px";
+  }
+  function setFocus(m) {
+    if (m.id) focusBy[m.sid] = { id: m.id, name: m.name || "Someone", color: /^#[0-9a-fA-F]{6}$/.test(m.color || "") ? m.color : "#6b7785" };
+    else delete focusBy[m.sid];
+    paintFocus();
+  }
+  function paintFocus() {
+    document.querySelectorAll(".card .ptag").forEach((t) => t.remove());
+    document.querySelectorAll(".card.rfocus").forEach((c) => c.classList.remove("rfocus"));
+    const byCard = {};
+    for (const f of Object.values(focusBy)) if (cards[f.id]) (byCard[f.id] = byCard[f.id] || []).push(f);
+    for (const [id, list] of Object.entries(byCard)) {
+      const root = cards[id].root;
+      root.classList.add("rfocus"); root.style.setProperty("--pc", list[0].color);
+      const names = [...new Set(list.map((f) => f.name))];
+      root.appendChild(el("div", "ptag", { textContent: names[0] + (names.length > 1 ? " +" + (names.length - 1) : "") + " is editing", title: names.join(", ") }));
+    }
+  }
+  function forgetPresence(sid) {
+    if (sid == null) { for (const k of Object.keys(cursors)) { cursors[k].el.remove(); delete cursors[k]; } for (const k of Object.keys(focusBy)) delete focusBy[k]; paintFocus(); return; }
+    if (cursors[sid]) { cursors[sid].el.remove(); delete cursors[sid]; }
+    if (focusBy[sid]) { delete focusBy[sid]; paintFocus(); }
+  }
+  // a cursor that hasn't moved for a while fades away (it comes back when it moves)
+  setInterval(() => { for (const c of Object.values(cursors)) if (!c.el.hidden && Date.now() - c.seen > 15000) c.el.hidden = true; }, 3000);
+
+  // sending mine: the mouse over the canvas (a few times a second at most), and the table I'm typing in
+  const sendWs = (obj) => { if (ws && ws.readyState === 1 && lastPeers) ws.send(JSON.stringify(obj)); };
+  let curT = 0, curPending = null;
+  stage.addEventListener("pointermove", (e) => {
+    const r = stage.getBoundingClientRect();
+    const x = Math.round((stage.scrollLeft + e.clientX - r.left) / zoom - OX), y = Math.round((stage.scrollTop + e.clientY - r.top) / zoom - OY);
+    const go = () => { curT = Date.now(); curPending = null; sendWs({ type: "cursor", x, y }); };
+    clearTimeout(curPending);
+    if (Date.now() - curT > 60) go(); else curPending = setTimeout(go, 60);
+  });
+  stage.addEventListener("pointerleave", () => { clearTimeout(curPending); sendWs({ type: "cursor", hide: true }); });
+  let myFocus = null;
+  world.addEventListener("focusin", (e) => {
+    const card = e.target.closest && e.target.closest(".card");
+    const id = card ? card.dataset.id : null;
+    if (id !== myFocus) { myFocus = id; sendWs({ type: "focus", id }); }
+  });
+  world.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".card");
+    if (!to && myFocus) { myFocus = null; sendWs({ type: "focus", id: null }); }
+  });
+
+  // Who's here: a circle (photo or colored initials) for each person on the canvas, you first; click for the full
+  // list with roles. Someone's circle gets a ring for a few seconds after they change something.
+  let lastPeers = null;
+  const activeUntil = {}; let activeTimer = null;
+  const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const colorOf = (p) => (/^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480");
+  const isActive = (p) => (activeUntil[p.id] || 0) > Date.now();
+  function avatarEl(p, cls) {
+    const a = el("span", cls + (isActive(p) ? " active" : ""));
+    a.style.background = p.guest ? "#6b7785" : colorOf(p);
+    a.style.setProperty("--ring", colorOf(p));
+    a.title = (p.guest ? "Guest" : p.name) + (lastPeers && p.id === lastPeers.you ? " (you)" : "");
+    const text = () => { a.textContent = p.guest ? "G" : initials(p.name); };
+    if (p.avatar && /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\//i.test(p.avatar)) {
+      const img = el("img", "", { alt: "" });
+      img.referrerPolicy = "no-referrer"; img.loading = "lazy";
+      img.onerror = () => { img.remove(); text(); };
+      img.src = p.avatar; a.appendChild(img);
+    } else text();
+    return a;
+  }
+  function markActive(key) {
+    if (!key || !lastPeers || key === lastPeers.you) return;
+    activeUntil[key] = Date.now() + 4000;
+    renderPeople(lastPeers);
+    clearTimeout(activeTimer); activeTimer = setTimeout(() => lastPeers && renderPeople(lastPeers), 4100);
+  }
   function renderPeople(msg) {
+    lastPeers = msg;
     const box = $("peopleAvatars"), text = $("peopleText");
     box.textContent = "";
     const people = Array.isArray(msg.people) ? msg.people : [];
@@ -1589,18 +1739,37 @@ body.guest #canvasesBtn { display: none; }
       return;
     }
     $("people").querySelector(".dot").hidden = true;
-    const sorted = [...people].sort((a, b) => (b.id === msg.you) - (a.id === msg.you));
-    const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
-    sorted.slice(0, 5).forEach((p) => {
-      const a = el("span", "peer", { textContent: initials(p.name) });
-      a.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480";
-      a.title = p.id === msg.you ? p.name + " (you)" : p.name;
-      box.appendChild(a);
-    });
-    if (sorted.length > 5) box.appendChild(el("span", "peer more", { textContent: "+" + (sorted.length - 5), title: sorted.slice(5).map((p) => p.name).join(", ") }));
+    const sorted = [...people].sort((a, b) => (b.id === msg.you) - (a.id === msg.you) || (a.guest - b.guest) || String(a.name).localeCompare(String(b.name)));
+    sorted.slice(0, 5).forEach((p) => box.appendChild(avatarEl(p, "peer")));
+    if (sorted.length > 5) box.appendChild(el("span", "peer more", { textContent: "+" + (sorted.length - 5) }));
     const others = sorted.length - 1;
     text.textContent = others ? others + (others === 1 ? " other here" : " others here") : "Only you here";
+    // the full list (opened by clicking)
+    const list = $("peopleList"); list.textContent = "";
+    for (const p of sorted) {
+      const row = el("div", "pp-row");
+      const who = el("span", "pp-who");
+      who.appendChild(el("b", "", { textContent: (p.guest ? "Guest" : p.name) + (p.id === msg.you ? " (you)" : "") }));
+      const note = isActive(p) ? "editing now" : p.guest ? "opened the shared link" : "";
+      if (note) who.appendChild(el("small", isActive(p) ? "live" : "", { textContent: note }));
+      row.append(avatarEl(p, "pp-av"), who);
+      if (p.role) row.appendChild(el("span", "pp-role", { textContent: ROLE_LABEL[p.role] || p.role }));
+      list.appendChild(row);
+    }
   }
+  // open / close the list
+  function openPeople(open) {
+    const pop = $("peoplePop"), btn = $("people");
+    if (open && !(lastPeers && lastPeers.people && lastPeers.people.length)) open = false;
+    pop.hidden = !open; btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) return;
+    const r = btn.getBoundingClientRect(); // open toward the side with room
+    const toRight = r.left + pop.offsetWidth < innerWidth - 8;
+    pop.style.left = toRight ? "0" : "auto"; pop.style.right = toRight ? "auto" : "0";
+  }
+  $("people").addEventListener("click", () => openPeople($("peoplePop").hidden));
+  document.addEventListener("pointerdown", (e) => { if (!$("peoplePop").hidden && !e.target.closest(".peoplewrap")) openPeople(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("peoplePop").hidden) { openPeople(false); $("people").focus(); } });
 
   SBTheme.mount($("themePick"));
 

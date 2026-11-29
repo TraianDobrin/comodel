@@ -64,12 +64,18 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
 ## Using the board
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
 - **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.
+- **Nullable:** the **?** on a column row: grey = required (NOT NULL), colored = can be empty (NULL). Key columns are
+  always required. A nullable FK makes the relationship optional: a circle and "0..1" at the parent end.
 - **Relationships:** set a column to **FK** and pick the column it points to. Lines are drawn from the FKs, with crow's-foot ends (bar = one, fork = many). Hover a line to see which columns it joins.
 - **Canvas tools:** the button at the bottom left opens a panel with Add table, Link tables and Tidy up (remembered open/closed).
 - **Tidy up:** rearranges the tables so lines cross as little as possible (tables a table points to go to its left,
   each column ordered by its connections). Moves the tables for everyone; the toast shows crossings before → after.
 - **Undo / redo:** Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z; Cmd on Mac) for your own changes. A Tidy up, deleting a table
   with its columns, or applying code is one step. While typing in a field they undo the text as usual.
+- **Who is here:** colored circles (or Google photos) in the top bar; click them for the list with roles. Other people's
+  cursors show on the canvas with their names, a table someone is typing in gets their color and "… is editing", and a
+  circle lights up for a few seconds when that person changes something. Nothing of this is saved.
+- **Profile:** the round button at the top right: photo, name, color, how you sign in, change or add a password.
 - **Code:** the **Code** button opens the schema as text. Edit it and press **Apply** (Ctrl+Enter):
 
       memories {
@@ -78,7 +84,7 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
         photo_path text
       }
 
-  `pk` marks key columns, `> table.column` makes a foreign key. Tables and columns are matched by name, so
+  `pk` marks key columns, `null` a column that can be empty, `> table.column` makes a foreign key. Tables and columns are matched by name, so
   positions are kept; renaming a table in the code replaces it (it moves to the right of the board).
 
 ## Run locally

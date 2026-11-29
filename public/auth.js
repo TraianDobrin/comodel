@@ -40,9 +40,18 @@
     if (r.status === 401) toLogin();
     return r;
   };
+  const GOOGLE_PHOTO = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s"'<>]{1,1000}$/i;
   async function loadProfile(session) {
-    const { data } = await client.from("profiles").select("id,display_name,color,avatar_url").eq("id", session.user.id).maybeSingle();
-    api.profile = Object.assign({ id: session.user.id, display_name: (session.user.email || "").split("@")[0], color: "#0d7480", avatar_url: null }, data || {}, { email: session.user.email });
+    const u = session.user;
+    const { data } = await client.from("profiles").select("id,display_name,color,avatar_url").eq("id", u.id).maybeSingle();
+    const providers = (u.app_metadata && (u.app_metadata.providers || [u.app_metadata.provider])) || [];
+    api.profile = Object.assign({ id: u.id, display_name: (u.email || "").split("@")[0], color: "#0d7480", avatar_url: null }, data || {}, { email: u.email, providers: providers.filter(Boolean) });
+    // signed in with Google but no photo yet (e.g. an email account that added Google later): use Google's photo
+    const photo = (u.user_metadata && (u.user_metadata.avatar_url || u.user_metadata.picture)) || "";
+    if (data && !data.avatar_url && GOOGLE_PHOTO.test(photo)) {
+      const { error } = await client.from("profiles").update({ avatar_url: photo, updated_at: new Date().toISOString() }).eq("id", u.id);
+      if (!error) api.profile.avatar_url = photo;
+    }
     return api.profile;
   }
   // signedIn: resolves as soon as we know you're signed in (data can start loading right away);
@@ -79,7 +88,17 @@
   .acct-menu .a-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
   .acct-menu .a-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
   .acct-menu .a-msg { font-size: 12px; color: var(--muted); min-height: 1em; }
-  .acct-menu hr { border: 0; border-top: 1px solid var(--line); margin: 0; width: 100%; }`;
+  .acct-menu hr { border: 0; border-top: 1px solid var(--line); margin: 0; width: 100%; }
+  .acct-btn { overflow: hidden; padding: 0; }
+  .acct-menu { max-width: calc(100vw - 16px); }
+  .acct-btn img, .acct-big img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .acct-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .acct-big { width: 44px; height: 44px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; font: 600 15px var(--font-body, system-ui); overflow: hidden; }
+  .acct-via { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .acct-pass { display: flex; flex-direction: column; gap: 8px; }
+  .acct-pass input { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--bg); color: var(--ink); font: inherit; }
+  .acct-link { border: 0; background: transparent; color: var(--accent); padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; align-self: flex-start; }
+  .acct-link:hover { text-decoration: underline; }`;
   api.mountMenu = (host, opts = {}) => {
     if (!host || !api.profile) return;
     if (!document.getElementById("acct-css")) { const s = document.createElement("style"); s.id = "acct-css"; s.textContent = css; document.head.appendChild(s); }
@@ -87,12 +106,43 @@
     host.textContent = "";
     const btn = document.createElement("button");
     btn.className = "acct-btn"; btn.type = "button"; btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
-    const paint = () => { btn.style.background = api.profile.color; btn.textContent = initials(api.profile.display_name); btn.title = api.profile.display_name + " (" + api.profile.email + ")"; };
+    // a circle with your photo (Google) or your initials on your color
+    const face = (node) => {
+      node.textContent = ""; node.style.background = api.profile.color;
+      if (GOOGLE_PHOTO.test(api.profile.avatar_url || "")) {
+        const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer";
+        img.onerror = () => { img.remove(); node.textContent = initials(api.profile.display_name); };
+        img.src = api.profile.avatar_url; node.appendChild(img);
+      } else node.textContent = initials(api.profile.display_name);
+    };
+    const paint = () => { face(btn); btn.title = api.profile.display_name + " (" + api.profile.email + ")"; };
     paint();
     const menu = document.createElement("div"); menu.className = "acct-menu"; menu.hidden = true;
+    const top = document.createElement("div"); top.className = "acct-top";
+    const big = document.createElement("span"); big.className = "acct-big"; big.setAttribute("aria-hidden", "true");
     const who = document.createElement("div"); who.className = "acct-who";
     const whoName = document.createElement("b"), whoMail = document.createElement("span");
-    who.append(whoName, whoMail);
+    const via = document.createElement("span"); via.className = "acct-via";
+    who.append(whoName, whoMail, via);
+    top.append(big, who);
+    // password: change it (email accounts) or add one (Google-only accounts, to also sign in with email)
+    const pass = document.createElement("div"); pass.className = "acct-pass";
+    const passToggle = document.createElement("button"); passToggle.type = "button"; passToggle.className = "acct-link";
+    const passIn = document.createElement("input"); passIn.type = "password"; passIn.autocomplete = "new-password"; passIn.placeholder = "New password (8+ characters)"; passIn.minLength = 8; passIn.hidden = true; passIn.setAttribute("aria-label", "New password");
+    const passSave = document.createElement("button"); passSave.type = "button"; passSave.className = "a-btn"; passSave.textContent = "Save password"; passSave.hidden = true;
+    pass.append(passToggle, passIn, passSave);
+    passToggle.addEventListener("click", () => { const show = passIn.hidden; passIn.hidden = passSave.hidden = !show; if (show) passIn.focus(); });
+    passIn.addEventListener("keydown", (e) => { if (e.key === "Enter") passSave.click(); });
+    passSave.addEventListener("click", async () => {
+      if (passIn.value.length < 8) { msg.textContent = "Use at least 8 characters."; return; }
+      passSave.disabled = true; msg.textContent = "Saving password…";
+      const { error } = await client.auth.updateUser({ password: passIn.value });
+      passSave.disabled = false;
+      if (error) { msg.textContent = /same|different/i.test(error.message) ? "That's already your password." : /weak|short|least/i.test(error.message) ? error.message : "Couldn't save the password. Try again."; return; }
+      passIn.value = ""; passIn.hidden = passSave.hidden = true;
+      if (!api.profile.providers.includes("email")) api.profile.providers.push("email");
+      fill(); msg.textContent = "Password saved.";
+    });
     const nameLabel = document.createElement("label"); nameLabel.textContent = "Display name"; nameLabel.htmlFor = "acct-name";
     const nameIn = document.createElement("input"); nameIn.type = "text"; nameIn.id = "acct-name"; nameIn.maxLength = 60;
     const colorLabel = document.createElement("label"); colorLabel.textContent = "Color";
@@ -103,10 +153,15 @@
     const save = document.createElement("button"); save.type = "button"; save.className = "a-btn primary"; save.textContent = "Save profile";
     const out = document.createElement("button"); out.type = "button"; out.className = "a-btn"; out.textContent = "Sign out";
     const row = document.createElement("div"); row.className = "acct-row"; row.append(out, save);
-    menu.append(who, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, msg, row);
+    menu.append(top, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, document.createElement("hr"), pass, msg, row);
     host.append(btn, menu);
     const fill = () => {
       whoName.textContent = api.profile.display_name; whoMail.textContent = api.profile.email || "";
+      face(big);
+      const p = api.profile.providers, g = p.includes("google"), e = p.includes("email");
+      via.textContent = g && e ? "Signs in with Google or email" : g ? "Signs in with Google" : "Signs in with email and password";
+      passToggle.textContent = e ? "Change password" : "Add a password (to also sign in with email)";
+      passIn.hidden = passSave.hidden = true; passIn.value = "";
       nameIn.value = api.profile.display_name; pick = api.profile.color;
       swatches.forEach((s) => s.setAttribute("aria-pressed", s.style.background && COLORS[swatches.indexOf(s)] === pick ? "true" : "false"));
       msg.textContent = "";

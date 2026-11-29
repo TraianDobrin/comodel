@@ -300,7 +300,8 @@ async function verifyToken(token, fresh = false) {
     email: String(u.email || "").toLowerCase(), // server-only: used to match invites, never sent to other people
     name: (profile && profile.display_name) || String(u.email || "").split("@")[0] || "Someone",
     color: (profile && /^#[0-9a-fA-F]{6}$/.test(profile.color || "") && profile.color) || "#0d7480",
-    avatar: (profile && /^https:\/\//.test(profile.avatar_url || "") && profile.avatar_url) || null,
+    // photo: only Google's own image addresses, so a profile can't make everyone's browser load some other site
+    avatar: (profile && /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[^\s"'<>]{1,1000}$/i.test(profile.avatar_url || "") && profile.avatar_url) || null,
   };
   profileCache.set(user.id, { name: user.name, color: user.color });
   if (tokenCache.size > 2000) tokenCache.clear();
@@ -660,6 +661,8 @@ const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (b, msg, except) => b.clients.forEach((c) => c !== except && send(c, msg));
 // Who's here: one entry per signed-in person (a person with two tabs counts once), and one per guest tab.
 const peerKey = (u) => u && (u.id || (u.guest ? "guest:" + u.gid : null));
+// Who a live cursor / "editing" marker belongs to: the tab, the person, and their name and color (from the server).
+const presenceOf = (c) => ({ sid: c.sid, by: peerKey(c.user), name: c.user ? (c.user.guest ? "Guest" : c.user.name) : "Someone", color: (c.user && !c.user.guest && c.user.color) || "#6b7785" });
 function sendPeers(b) {
   const people = new Map();
   for (const c of b.clients) { const k = peerKey(c.user); if (k && !people.has(k)) people.set(k, { id: k, name: c.user.name, color: c.user.color, avatar: c.user.avatar, role: c.role, guest: !!c.user.guest }); }
@@ -705,11 +708,13 @@ async function join(ws, id, user) {
   }
   if (ws.readyState !== 1) return;
   ws.role = role;
+  ws.sid = crypto.randomBytes(6).toString("hex"); // this browser tab (one person can have several)
   clearTimeout(b.unloadTimer);
   b.clients.add(ws);
   send(ws, { type: "init", state: b.state, board: { id, name: nameOf(id, b.state) }, role });
   if (!ws.reconnect) logEvent({ kind: "canvas_open", user_id: user && user.id, canvas_id: id, visitor: ws.visitor });
   sendPeers(b);
+  for (const c of b.clients) if (c !== ws && c.focus) send(ws, { type: "focus", ...presenceOf(c), id: c.focus }); // who is in which table
 
   ws.on("message", (raw) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
@@ -717,9 +722,26 @@ async function join(ws, id, user) {
       verifyToken(msg.token, true).then((u) => { if (u && ws.user && u.id === ws.user.id) { ws.user = u; sendPeers(b); } }).catch(() => {});
       return;
     }
+    // Presence (everyone, viewers too; never saved): where your mouse is on the canvas, and which table you're
+    // working in. The server adds your name and color, so nobody can show up as someone else.
+    if (msg.type === "cursor" || msg.type === "focus") {
+      const now = Date.now();
+      if (msg.type === "cursor" && now - (ws.lastCursor || 0) < 30) return; // at most ~30 a second
+      ws.lastCursor = now;
+      const who = presenceOf(ws);
+      if (msg.type === "cursor") {
+        const x = +msg.x, y = +msg.y;
+        if (msg.hide || !Number.isFinite(x) || !Number.isFinite(y)) broadcast(b, { type: "cursor", ...who, hide: true }, ws);
+        else broadcast(b, { type: "cursor", ...who, x: Math.max(-1e6, Math.min(1e6, x)), y: Math.max(-1e6, Math.min(1e6, y)) }, ws);
+      } else {
+        ws.focus = validId(msg.id) ? msg.id : null;
+        broadcast(b, { type: "focus", ...who, id: ws.focus }, ws);
+      }
+      return;
+    }
     if (!atLeast(ws.role, "edit")) return;     // view-only: nothing below is allowed
     if (msg.type === "drag") {                // live position while someone drags (not saved)
-      if (validId(msg.id)) broadcast(b, { type: "drag", id: msg.id, x: +msg.x || 0, y: +msg.y || 0, done: !!msg.done }, ws);
+      if (validId(msg.id)) broadcast(b, { type: "drag", id: msg.id, x: +msg.x || 0, y: +msg.y || 0, done: !!msg.done, by: peerKey(ws.user) }, ws);
       return;
     }
     if (msg.type === "rename") {              // canvas name: admins only
@@ -739,11 +761,13 @@ async function join(ws, id, user) {
     else if (action === "delete") delete st[col][docId];
     else return;
     save(b);
-    broadcast(b, { type: "op", action, col, id: docId, doc: st[col][docId] || null }); // everyone, sender included
+    // everyone, sender included; "by" says who made the change (their circle lights up for a moment)
+    broadcast(b, { type: "op", action, col, id: docId, doc: st[col][docId] || null, by: peerKey(ws.user) });
   });
 
   ws.on("close", () => {
     b.clients.delete(ws);
+    broadcast(b, { type: "gone", sid: ws.sid }); // remove their cursor and "editing" marker
     sendPeers(b);
     if (!b.clients.size) scheduleUnload(b);
   });
