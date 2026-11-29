@@ -35,6 +35,12 @@ Each canvas has its own people, each with a role:
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
   The main canvas can't be deleted.
 
+## Visitor counts (GoatCounter)
+Visits are counted with [GoatCounter](https://www.goatcounter.com) (no cookies, no personal data).
+Set `GOATCOUNTER_CODE` in Render to your GoatCounter name (e.g. `schemaboard` for `schemaboard.goatcounter.com`)
+and the stats appear in your GoatCounter dashboard. Canvas links are counted as `/canvas`, so canvas ids
+aren't sent. Without the setting, nothing is counted. Who has an account: Supabase -> Authentication -> Users.
+
 ## Themes
 The palette button in the top bar (board, Canvases, login) picks a theme: System, Light, Dark, Blueprint, Forest,
 Lavender or High contrast. It's remembered per browser (`public/theme.js` holds the colors).
@@ -81,6 +87,7 @@ Anyone with the link can edit the board, so share it only with your team.
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Save the board in Supabase (table `boards`). Without them, saves to `DATA_FILE`. |
 | `SUPABASE_PUBLISHABLE_KEY` | Public key; turns on sign-in. |
+| `GOATCOUNTER_CODE` | Your GoatCounter name; turns on visitor counting. |
 | `BOARD_ID` | Which row of `boards` to use (default `main`). |
 | `DATA_FILE` | Local save file (default `schema.json`). |
 | `PORT` | Set by Render automatically. |

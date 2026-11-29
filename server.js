@@ -33,6 +33,7 @@ const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const AUTH = !!(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const MAIN_ID = process.env.BOARD_ID || "main";
+const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
 const COLS = ["entities", "attrs", "links"];
 const ROLES = ["view", "edit", "admin"];
 const RANK = { view: 1, edit: 2, admin: 3 };
@@ -257,6 +258,19 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
   if (p === "/healthz") { res.writeHead(200); return res.end("ok"); }
   // Public settings for the pages (the publishable key is meant to be public).
+  // Visitor counting with GoatCounter (goatcounter.com): on when GOATCOUNTER_CODE is set (your GoatCounter name).
+  // Canvas links are counted as "/canvas" so canvas ids aren't sent to GoatCounter. Off locally (it skips localhost).
+  if (p === "/analytics.js") {
+    res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
+    if (!GOATCOUNTER_CODE) return res.end("// visitor counting is off (set GOATCOUNTER_CODE to turn it on)\n");
+    return res.end(`(function () {
+  window.goatcounter = { path: function (p) { return /^\\/b\\//.test(location.pathname) ? "/canvas" : location.pathname; } };
+  var s = document.createElement("script");
+  s.async = true; s.src = "https://gc.zgo.at/count.js";
+  s.setAttribute("data-goatcounter", ${JSON.stringify("https://" + GOATCOUNTER_CODE + ".goatcounter.com/count")});
+  document.head.appendChild(s);
+})();\n`);
+  }
   if (p === "/config.js") {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
     return res.end("window.SB_CONFIG = " + JSON.stringify(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }) + ";");
