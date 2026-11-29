@@ -56,6 +56,10 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
 - **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.
 - **Relationships:** set a column to **FK** and pick the column it points to. Lines are drawn from the FKs, with crow's-foot ends (bar = one, fork = many). Hover a line to see which columns it joins.
+- **Tidy up:** rearranges the tables so lines cross as little as possible (tables a table points to go to its left,
+  each column ordered by its connections). Moves the tables for everyone; the toast shows crossings before → after.
+- **Undo / redo:** Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z; Cmd on Mac) for your own changes. A Tidy up, deleting a table
+  with its columns, or applying code is one step. While typing in a field they undo the text as usual.
 - **Code:** the **Code** button opens the schema as text. Edit it and press **Apply** (Ctrl+Enter):
 
       memories {

@@ -169,6 +169,20 @@ svg.links .tag .x { fill: var(--danger); }
 .add { border: 0; background: transparent; text-align: left; padding: 6px 12px 8px; font-size: 12px; color: var(--accent); font-weight: 500; }
 .add:hover { text-decoration: underline; }
 
+/* canvas tools, bottom left (the zoom controls are bottom right) */
+.toolbar {
+  position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
+  display: flex; align-items: center; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+.toolbar .tool { border: 0; background: transparent; height: 32px; border-radius: 6px; padding: 0 12px; font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+.toolbar .tool:hover { background: var(--accent-soft); color: var(--accent); }
+.toolbar .tool.primary { background: var(--accent); color: var(--surface); }
+.toolbar .tool.primary:hover { filter: brightness(1.08); color: var(--surface); }
+.toolbar .tool.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.toolbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+body.readonly .toolbar { display: none !important; }
+@media (max-width: 560px) { .toolbar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } } /* above the zoom controls on phones */
 .zoombar {
   position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
   display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line);
@@ -180,6 +194,9 @@ svg.links .tag .x { fill: var(--danger); }
 .zoombar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
 .toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.show { opacity: 1; }
+.toast.withaction { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+.toast .tbtn { border: 0; background: transparent; color: var(--accent-soft); font-weight: 700; padding: 2px 4px; cursor: pointer; text-decoration: underline; }
+body.readonly #tidyBtn { display: none !important; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); max-width: min(640px, 92vw); width: 100%; padding: 16px; }
 dialog h3 { font-family: var(--font-display); margin: 0 0 10px; }
 dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--bg); padding: 12px; border-radius: 6px; max-height: 50vh; overflow: auto; white-space: pre; }
@@ -238,8 +255,6 @@ body.readonly .empty { display: none; }
   <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
   <button class="btn" id="shareBtn" hidden>Share</button>
   <span class="people" id="people" hidden><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></span>
-  <button class="btn primary" id="addEntity">+ Table</button>
-  <button class="btn" id="linkMode">Link tables</button>
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
   <button class="btn" id="exportSql">SQL</button>
   <span id="themePick"></span>
@@ -272,6 +287,12 @@ body.readonly .empty { display: none; }
   <textarea id="codeText" spellcheck="false" autocomplete="off" aria-label="Schema code"></textarea>
   <div class="codemsg" id="codeMsg" role="status"></div>
 </aside>
+</div>
+<div class="toolbar" role="toolbar" aria-label="Canvas tools">
+  <button class="tool primary" id="addEntity" title="Add a table">+ Table</button>
+  <button class="tool" id="linkMode" title="Connect two tables">Link tables</button>
+  <span class="sep"></span>
+  <button class="tool" id="tidyBtn" title="Rearrange the tables so lines cross as little as possible">Tidy up</button>
 </div>
 <div class="zoombar" role="group" aria-label="Zoom">
   <button id="zoomOut" title="Zoom out (Ctrl + scroll)" aria-label="Zoom out">−</button>
@@ -349,14 +370,70 @@ body.readonly .empty { display: none; }
   let myRole = "admin";
   const canEdit = () => myRole === "edit" || myRole === "admin";
   const viewOnly = () => { if (canEdit()) return false; toast("You can only view this canvas."); return true; };
+  // ---------- undo / redo (your own changes only; Ctrl+Z / Ctrl+Y) ----------
+  // Every change you make is stored with how to reverse it. Changes made together (a Tidy up, deleting a table with
+  // its columns, applying code) form one step.
+  const undoStack = [], redoStack = [];
+  let curStep = null, stepTimer = null, replaying = false;
+  const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  function remember(fwd, back) {
+    if (replaying) return;
+    if (!curStep) { curStep = { fwd: [], back: [] }; undoStack.push(curStep); if (undoStack.length > 200) undoStack.shift(); redoStack.length = 0; }
+    curStep.fwd.push(fwd); curStep.back.push(back);
+    clearTimeout(stepTimer); stepTimer = setTimeout(() => { curStep = null; }, 60);
+  }
+  const reverseOf = (col, id) => (state[col][id] ? { a: "set", col, id, data: copy(state[col][id]) } : { a: "del", col, id });
+  function replay(ops) { replaying = true; try { for (const o of ops) (o.a === "set" ? put(o.col, o.id, copy(o.data)) : del(o.col, o.id)); } finally { replaying = false; } }
+  function undo() {
+    curStep = null;
+    const s = undoStack.pop(); if (!s) return toast("Nothing to undo.");
+    replay([...s.back].reverse()); redoStack.push(s); toast("Undone.");
+  }
+  function redo() {
+    curStep = null;
+    const s = redoStack.pop(); if (!s) return toast("Nothing to redo.");
+    replay(s.fwd); undoStack.push(s); toast("Redone.");
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k !== "z" && k !== "y") return;
+    const a = document.activeElement;
+    if (a && a.matches("input, textarea, select, [contenteditable]")) return; // typing: keep the normal text undo
+    if (!canEdit()) return;
+    e.preventDefault();
+    if (k === "y" || (k === "z" && e.shiftKey)) redo(); else undo();
+  });
+
   // Apply locally right away (so the UI feels instant), then the server's echo confirms it for everyone.
-  function put(col, id, data) { if (viewOnly()) return; if (wsSend({ type: "op", action: "set", col, id, data })) { state[col][id] = data; render(); } }
-  function patch(col, id, data) { if (viewOnly()) return; if (wsSend({ type: "op", action: "patch", col, id, data }) && state[col][id]) { state[col][id] = Object.assign({}, state[col][id], data); render(); } }
-  function del(col, id) { if (viewOnly()) return; if (wsSend({ type: "op", action: "delete", col, id })) { delete state[col][id]; render(); } }
+  function put(col, id, data) {
+    if (viewOnly()) return;
+    const back = reverseOf(col, id);
+    if (wsSend({ type: "op", action: "set", col, id, data })) { remember({ a: "set", col, id, data: copy(data) }, back); state[col][id] = data; render(); }
+  }
+  function patch(col, id, data) {
+    if (viewOnly()) return;
+    if (!state[col][id]) return;
+    const back = reverseOf(col, id), merged = Object.assign({}, state[col][id], data);
+    if (wsSend({ type: "op", action: "patch", col, id, data })) { remember({ a: "set", col, id, data: copy(merged) }, back); state[col][id] = merged; render(); }
+  }
+  function del(col, id) {
+    if (viewOnly()) return;
+    const back = reverseOf(col, id);
+    if (wsSend({ type: "op", action: "delete", col, id })) { remember({ a: "del", col, id }, back); delete state[col][id]; render(); }
+  }
 
   // ---------- helpers ----------
   let toastT;
-  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200); }
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.remove("withaction"); t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200); }
+  // A toast with one button (e.g. Undo), shown a little longer.
+  function toastAction(msg, label, fn) {
+    const t = $("toast"); t.textContent = "";
+    const b = document.createElement("button"); b.className = "tbtn"; b.textContent = label;
+    b.addEventListener("click", () => { t.classList.remove("show", "withaction"); fn(); });
+    t.append(document.createTextNode(msg), b); t.classList.add("show", "withaction");
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show", "withaction"), 8000);
+  }
   function showNotice(msg) { const n = $("notice"); n.textContent = msg; n.hidden = false; }
   const el = (tag, cls, props) => { const e = document.createElement(tag); if (cls) e.className = cls; if (props) Object.assign(e, props); return e; };
   // Take the cursor out of whatever field you were typing in; its change is saved like on Tab or Enter.
@@ -369,7 +446,9 @@ body.readonly .empty { display: none; }
     return Object.entries(state.attrs).filter(([, a]) => a.entity === eid)
       .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
   }
+  const animPos = {}; // id -> {x,y} while "Tidy up" animates tables to their new places
   function posOf(id) {
+    if (animPos[id]) return animPos[id];
     if (localDrag && localDrag.id === id) return localDrag;
     if (remoteDrag[id]) return remoteDrag[id];
     const e = state.entities[id]; return { x: e.x || 0, y: e.y || 0 };
@@ -879,6 +958,158 @@ body.readonly .empty { display: none; }
     stage.scrollLeft = (x1 - pad + OX) * z - Math.max(0, (r.width - (x2 - x1 + pad * 2) * z) / 2);
     stage.scrollTop = (y1 - pad + OY) * z;
   }
+
+  // ---------- Tidy up: rearrange tables so lines cross as little as possible ----------
+  // Columns left to right by references (a table sits right of the tables it points to), then each column is
+  // ordered so tables sit near the tables they connect to; the order with the fewest crossings wins.
+  const cardH = (id) => (cards[id] ? cards[id].root.offsetHeight : 80);
+  const rowOff = (eid, aid) => { const r = cards[eid] && cards[eid].rows[aid]; return r ? r.row.offsetTop + 14 : 20; };
+  // How messy a layout is: line crossings, plus lines running through other tables (worse).
+  function messiness(pos) {
+    const segs = [];
+    for (const rel of fkRelationships(fkEdges())) {
+      const c = pos[rel.child], p = pos[rel.parent]; if (!c || !p) continue;
+      const ccx = c.x + CARD_W / 2, pcx = p.x + CARD_W / 2;
+      let sc, sp; if (Math.abs(ccx - pcx) > CARD_W * 0.8) { sc = ccx < pcx ? 1 : -1; sp = -sc; } else { sc = 1; sp = 1; }
+      segs.push({ a: [c.x + (sc > 0 ? CARD_W : 0), c.y + rowOff(rel.child, rel.cols[0])], b: [p.x + (sp > 0 ? CARD_W : 0), p.y + rowOff(rel.parent, rel.refs[0])], ids: [rel.child, rel.parent] });
+    }
+    const cross = (s, t) => {
+      const d = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      const d1 = d(s.a, s.b, t.a), d2 = d(s.a, s.b, t.b), d3 = d(t.a, t.b, s.a), d4 = d(t.a, t.b, s.b);
+      return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+    };
+    let crossings = 0, through = 0;
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const s = segs[i], t = segs[j];
+      if (s.ids.some((x) => t.ids.includes(x))) continue; // lines meeting at the same table don't count
+      if (cross(s, t)) crossings++;
+    }
+    for (const s of segs) for (const [id, p] of Object.entries(pos)) {
+      if (s.ids.includes(id)) continue;
+      const h = cardH(id);
+      for (let k = 1; k < 20; k++) { const x = s.a[0] + (s.b[0] - s.a[0]) * k / 20, y = s.a[1] + (s.b[1] - s.a[1]) * k / 20; if (x > p.x && x < p.x + CARD_W && y > p.y && y < p.y + h) { through++; break; } }
+    }
+    return { crossings, through, score: crossings + 3 * through };
+  }
+  function computeTidy() {
+    const ids = Object.keys(state.entities).filter((id) => cards[id]);
+    const parents = {}, children = {};
+    ids.forEach((i) => { parents[i] = new Set(); children[i] = new Set(); });
+    for (const e of fkEdges()) if (parents[e.child] && parents[e.parent] && e.child !== e.parent) { parents[e.child].add(e.parent); children[e.parent].add(e.child); }
+    // column = longest chain of references to the left (cycles are cut where they're found)
+    const col = {}, visiting = new Set();
+    const colOf = (id) => {
+      if (col[id] != null) return col[id];
+      if (visiting.has(id)) return 0;
+      visiting.add(id); let c = 0; for (const p of parents[id]) c = Math.max(c, colOf(p) + 1); visiting.delete(id);
+      return (col[id] = c);
+    };
+    ids.forEach(colOf);
+    const linked = (id) => parents[id].size || children[id].size;
+    const lastCol = Math.max(0, ...ids.filter(linked).map((id) => col[id]));
+    const anyLinked = ids.some(linked);
+    ids.filter((id) => !linked(id)).forEach((id) => { col[id] = anyLinked ? lastCol + 1 : 0; }); // unconnected tables: their own column
+    let order = [];
+    ids.forEach((id) => (order[col[id]] = order[col[id]] || []).push(id));
+    order = order.map((c) => (c || []).sort((a, b) => posOf(a).y - posOf(b).y)).filter((c) => c.length);
+    const colIdx = {}; order.forEach((c, i) => c.forEach((id) => (colIdx[id] = i)));
+    const nb = (id) => [...parents[id], ...children[id]];
+    const GAPX = 170, GAPY = 56;
+    // Closest non-decreasing sequence to z (pool adjacent violators): lets a column slide its tables toward where
+    // they want to be while keeping their order and spacing.
+    const isotonic = (z) => {
+      const blocks = [];
+      for (const v of z) {
+        blocks.push({ sum: v, n: 1 });
+        while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+          const b = blocks.pop(); blocks[blocks.length - 1].sum += b.sum; blocks[blocks.length - 1].n += b.n;
+        }
+      }
+      const out = []; for (const b of blocks) for (let i = 0; i < b.n; i++) out.push(b.sum / b.n);
+      return out;
+    };
+    // Positions for an ordering: each table pulled toward the middle of the tables it connects to (looking left,
+    // then right, then both, a few times), never overlapping within its column.
+    const place = (ord) => {
+      const pos = {};
+      ord.forEach((c, i) => { let y = 0; c.forEach((id) => { pos[id] = { x: i * (CARD_W + GAPX), y }; y += cardH(id) + GAPY; }); });
+      const centre = (id) => pos[id].y + cardH(id) / 2;
+      for (let pass = 0; pass < 9; pass++) {
+        const dir = pass % 3; // 0: connections on the left, 1: on the right, 2: all
+        const cols = dir === 1 ? ord.map((_, i) => ord.length - 1 - i) : ord.map((_, i) => i);
+        for (const i of cols) {
+          const c = ord[i];
+          const offs = []; let o = 0; c.forEach((id) => { offs.push(o); o += cardH(id) + GAPY; });
+          const z = c.map((id, k) => {
+            const ns = nb(id).filter((n) => (dir === 0 ? colIdx[n] < i : dir === 1 ? colIdx[n] > i : colIdx[n] !== i));
+            const want = ns.length ? ns.reduce((s, n) => s + centre(n), 0) / ns.length - cardH(id) / 2 : pos[id].y;
+            return want - offs[k];
+          });
+          const t = isotonic(z);
+          c.forEach((id, k) => (pos[id].y = offs[k] + t[k]));
+        }
+      }
+      let top = Infinity; for (const id in pos) top = Math.min(top, pos[id].y);
+      for (const id in pos) pos[id].y -= top;
+      return pos;
+    };
+    let best = { ord: order.map((c) => c.slice()), m: messiness(place(order)) };
+    for (let it = 0; it < 16; it++) {
+      const pos = place(order);
+      const centre = (id) => pos[id].y + cardH(id) / 2;
+      // sort each column by where its connections are (alternately looking left and right)
+      order = order.map((c, i) => c.slice().sort((a, b) => {
+        const side = (id) => { const ns = nb(id).filter((n) => (it % 2 ? colIdx[n] > i : colIdx[n] < i)); const all = ns.length ? ns : nb(id); return all.length ? all.reduce((s, n) => s + centre(n), 0) / all.length : centre(id); };
+        return side(a) - side(b);
+      }));
+      const m = messiness(place(order));
+      if (m.score < best.m.score) best = { ord: order.map((c) => c.slice()), m };
+    }
+    // keep the diagram where it was on the canvas
+    const final = place(best.ord);
+    let x0 = Infinity, y0 = Infinity; ids.forEach((id) => { const p = posOf(id); x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); });
+    for (const id of ids) final[id] = { x: snap(final[id].x + x0), y: snap(final[id].y + y0) };
+    return { pos: final, after: messiness(final) };
+  }
+  function animateTo(target, ms) {
+    return new Promise((done) => {
+      const from = {}; for (const id of Object.keys(target)) { const p = posOf(id); from[id] = { x: p.x, y: p.y }; }
+      const t0 = performance.now();
+      const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / ms), k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : ease(t);
+        for (const id of Object.keys(target)) {
+          animPos[id] = { x: from[id].x + (target[id].x - from[id].x) * k, y: from[id].y + (target[id].y - from[id].y) * k };
+          if (cards[id]) { cards[id].root.style.left = animPos[id].x + "px"; cards[id].root.style.top = animPos[id].y + "px"; }
+        }
+        renderLinks();
+        if (t < 1 && k < 1) requestAnimationFrame(step);
+        else { for (const id of Object.keys(target)) delete animPos[id]; done(); }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  async function moveTablesTo(target) {
+    await animateTo(target, 450);
+    for (const [id, p] of Object.entries(target)) {
+      const e = state.entities[id];
+      if (e && (e.x !== p.x || e.y !== p.y)) patch("entities", id, { x: p.x, y: p.y });
+    }
+    fitAll();
+  }
+  $("tidyBtn").addEventListener("click", async () => {
+    if (!canEdit()) return;
+    const ids = Object.keys(state.entities).filter((id) => cards[id]);
+    if (ids.length < 2) return toast("Add a few tables first.");
+    leaveField();
+    const before = {}; ids.forEach((id) => { const p = posOf(id); before[id] = { x: p.x, y: p.y }; });
+    const was = messiness(before);
+    const { pos, after } = computeTidy();
+    if (after.score >= was.score) return toast("This layout already has as few crossings as Tidy up can find.");
+    await moveTablesTo(pos);
+    const say = (m) => m.crossings + (m.through ? " + " + m.through + " through tables" : "");
+    toastAction("Line crossings: " + say(was) + " → " + say(after) + ".", "Undo", undo);
+  });
   // Mouse wheel zooms around the mouse (so you zoom into the part you point at).
   // Trackpad two-finger scrolling still pans; trackpad pinch (ctrlKey) zooms; Shift + wheel scrolls sideways.
   stage.addEventListener("wheel", (e) => {
