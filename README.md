@@ -96,6 +96,36 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
   `pk` marks key columns, `not null` a column that must always have a value, `> table.column` makes a foreign key. Tables and columns are matched by name, so
   positions are kept; renaming a table in the code replaces it (it moves to the right of the board).
 
+## AI assistants (MCP)
+Comodel is an MCP server at **`https://comodel.app/mcp`**, so AI assistants (Claude Code, Cursor, Claude Desktop, and
+other MCP clients) can read and change your canvases. The assistant acts as you, with your role on each canvas, and its
+changes show live to everyone on the canvas.
+
+**Set it up:** profile menu (round button, top right) -> **AI access (MCP)…** -> **Create token**. Copy the token (it's
+shown once), then add Comodel to your assistant; the window shows the exact text for each one:
+
+- **Claude Code:** `claude mcp add --transport http comodel https://comodel.app/mcp --header "Authorization: Bearer cm_..."`
+- **Cursor** (`~/.cursor/mcp.json`):
+  `{ "mcpServers": { "comodel": { "url": "https://comodel.app/mcp", "headers": { "Authorization": "Bearer cm_..." } } } }`
+- **Claude Desktop** (Settings -> Developer -> Edit Config; needs Node.js):
+  `{ "mcpServers": { "comodel": { "command": "npx", "args": ["-y", "mcp-remote", "https://comodel.app/mcp", "--header", "Authorization:${AUTH_HEADER}"], "env": { "AUTH_HEADER": "Bearer cm_..." } } } }`
+
+**Tools**
+
+| Tool | What it does |
+|---|---|
+| `list_canvases` | your canvases, with id and your role |
+| `get_schema` | a canvas as Comodel code |
+| `get_sql` | the CREATE TABLE SQL (same as the SQL button) |
+| `update_schema` | change a canvas with Comodel code. `merge` (default): only the tables in the code are added/changed, the rest stay. `replace`: the code is the whole schema; missing tables are removed |
+| `create_canvas` | a new canvas (you're its admin), optionally with code |
+
+**How it works:** `mcp.js` (JSON-RPC over HTTP, "Streamable HTTP" without sessions; answers are plain JSON) and
+`schema-code.js` (the Code panel's rules, on the server). Tokens (`cm_...`) are random, stored only as SHA-256 hashes
+(`supabase-tokens.sql`, server-only), at most 10 per person, 120 requests a minute each; a revoked token stops working
+at once. A token can only be used for `/mcp`, never to manage tokens or anything else. Viewers' assistants can read but
+not change. Sign-in with OAuth (for adding Comodel as a connector inside claude.ai) isn't there yet.
+
 ## Run locally
     npm install
     npm start

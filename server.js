@@ -436,6 +436,107 @@ async function refreshAccess(canvas, uid) {
   if (changed) sendPeers(b);
 }
 
+// ---- canvases for a person (Canvases page and MCP) ----
+async function canvasesOf(user) {
+  if (!AUTH) return (await store.list()).map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: "admin" }));
+  if (supaAccess) {
+    // Two requests at once: your memberships with each canvas's name, and canvases you created (older versions
+    // recorded an owner but no member list).
+    const [mine, owned] = await Promise.all([
+      supabase("GET", `canvas_members?user_id=eq.${user.id}&select=role,board:boards(id,updated_at,name:data->>name)`),
+      supabase("GET", `boards?data->>owner=eq.${user.id}&select=id,updated_at,name:data->>name`),
+    ]);
+    const rows = new Map(mine.filter((m) => m.board).map((m) => [m.board.id, { ...m.board, role: m.role }]));
+    const orphans = owned.filter((b) => !rows.has(b.id));
+    if (orphans.length) {
+      const withMembers = new Set((await supabase("GET", `canvas_members?canvas_id=in.${encodeURIComponent(inList(orphans.map((b) => b.id)))}&select=canvas_id`)).map((r) => r.canvas_id));
+      for (const b of orphans) if (!withMembers.has(b.id)) { await access.setMember(b.id, user.id, "admin"); rows.set(b.id, { ...b, role: "admin" }); }
+    }
+    const list = [...rows.values()].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+    return list.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, role: b.role }));
+  }
+  const mine = await access.memberships(user.id);
+  const roles = Object.fromEntries(mine.map((m) => [m.canvas, m.role]));
+  // canvases from older versions that this person created but nobody is a member of yet
+  for (const b of await store.list()) if (!roles[b.id] && b.owner === user.id && !(await access.members(b.id)).length) { await access.setMember(b.id, user.id, "admin"); roles[b.id] = "admin"; }
+  const list = await store.list(Object.keys(roles));
+  return list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: roles[b.id] }));
+}
+async function createCanvas(user, rawName) {
+  const name = String(rawName || "").trim().slice(0, 80) || "Untitled canvas";
+  const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
+  await store.save(id, { name, owner: user.id, created_at: new Date().toISOString(), entities: {}, attrs: {}, links: {} });
+  if (AUTH) await access.setMember(id, user.id, "admin", user.id);
+  return { id, name };
+}
+// Apply board changes made outside a browser (MCP): saved, and sent live to everyone on the canvas.
+function applyOps(b, ops, user) {
+  const st = b.state;
+  for (const { action, col, id, data } of ops) {
+    if (!COLS.includes(col) || !validId(id)) continue;
+    if (action === "set") st[col][id] = data;
+    else if (action === "patch") { if (!st[col][id]) continue; st[col][id] = Object.assign({}, st[col][id], data); }
+    else if (action === "delete") delete st[col][id];
+    else continue;
+    broadcast(b, { type: "op", action, col, id, doc: st[col][id] || null, by: user.id });
+  }
+  save(b);
+  if (!b.clients.size) scheduleUnload(b);
+}
+
+// ---- personal access tokens (AI assistants) ----
+// Only a SHA-256 hash of each token is stored (supabase-tokens.sql; locally BOARDS_DIR/tokens.json).
+const hashToken = (t) => crypto.createHash("sha256").update(String(t)).digest("hex");
+const tokenRow = (r) => ({ id: r.id, name: r.name, prefix: r.prefix, created_at: r.created_at, last_used_at: r.last_used_at || null });
+const tokens = supabase ? {
+  async list(uid) { return (await supabase("GET", `api_tokens?user_id=eq.${uid}&select=id,name,prefix,created_at,last_used_at&order=created_at.desc`)).map(tokenRow); },
+  async create(uid, name, hash, prefix) { const rows = await supabase("POST", "api_tokens", { user_id: uid, name, token_hash: hash, prefix }, "return=representation"); return tokenRow(rows[0]); },
+  async revoke(uid, id) { await supabase("DELETE", `api_tokens?id=eq.${id}&user_id=eq.${uid}`, undefined, "return=minimal"); },
+  async find(hash) { const r = await supabase("GET", `api_tokens?token_hash=eq.${hash}&select=id,user_id`); return r[0] || null; },
+  async touch(id) { await supabase("PATCH", `api_tokens?id=eq.${id}`, { last_used_at: new Date().toISOString() }, "return=minimal"); },
+} : (() => {
+  const FILE = path.join(BOARDS_DIR, "tokens.json");
+  const read = () => readJson(FILE) || [];
+  const write = async (all) => { await fs.promises.mkdir(BOARDS_DIR, { recursive: true }); await fs.promises.writeFile(FILE, JSON.stringify(all, null, 2)); };
+  return {
+    async list(uid) { return read().filter((t) => t.user_id === uid).map(tokenRow); },
+    async create(uid, name, hash, prefix) { const row = { id: crypto.randomUUID(), user_id: uid, name, token_hash: hash, prefix, created_at: new Date().toISOString() }; await write([...read(), row]); return tokenRow(row); },
+    async revoke(uid, id) { await write(read().filter((t) => !(t.id === id && t.user_id === uid))); },
+    async find(hash) { return read().find((t) => t.token_hash === hash) || null; },
+    async touch(id) { const all = read(); const t = all.find((x) => x.id === id); if (t) { t.last_used_at = new Date().toISOString(); await write(all); } },
+  };
+})();
+const tokenUsers = new Map(); // token hash -> { user, until }  (a minute, so a revoked token stops within a minute)
+const forgetTokens = () => tokenUsers.clear(); // revoking clears it at once on this server
+async function userFromApiToken(raw) {
+  if (!/^cm_[A-Za-z0-9_-]{30,60}$/.test(raw || "")) return null;
+  const h = hashToken(raw), hit = tokenUsers.get(h);
+  if (hit && hit.until > Date.now()) return hit.user;
+  let row = null; try { row = await tokens.find(h); } catch (e) { console.error("Token check failed:", e.message); return null; }
+  if (!row) return null;
+  const profile = await profileFor(row.user_id);
+  const user = {
+    id: row.user_id, tokenId: row.id,
+    name: (profile && profile.display_name) || "Someone",
+    color: (profile && /^#[0-9a-fA-F]{6}$/.test(profile.color || "") && profile.color) || "#0d7480",
+  };
+  if (tokenUsers.size > 1000) tokenUsers.clear();
+  tokenUsers.set(h, { user, until: Date.now() + 60000 });
+  tokens.touch(row.id).catch(() => {});
+  return user;
+}
+const rates = new Map(); // token id -> { n, since }: at most 120 requests a minute per token
+function rateOk(id) {
+  const now = Date.now(), r = rates.get(id);
+  if (!r || now - r.since > 60000) { rates.set(id, { n: 1, since: now }); if (rates.size > 5000) rates.clear(); return true; }
+  return ++r.n <= 120;
+}
+const readRaw = (req, limit) => new Promise((ok, no) => { let body = "", size = 0; req.on("data", (c) => { size += c.length; if (size > limit) { no(new Error("too big")); req.destroy(); } else body += c; }); req.on("end", () => ok(body)); req.on("error", no); });
+const mcp = require("./mcp.js").createMcp({
+  canvasesOf, roleFor, getBoard, applyOps, createCanvas,
+  siteUrl: CANONICAL_HOST ? "https://" + CANONICAL_HOST : "http://localhost:" + PORT,
+});
+
 // ---- HTTP ----
 const sendJson = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
 const readBody = (req) => new Promise((ok) => { let body = ""; req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(body || "{}")); } catch { ok({}); } }); });
@@ -483,44 +584,54 @@ const server = http.createServer(async (req, res) => {
   // List: only the canvases you're a member of, with your role.
   if (p === "/api/boards" && req.method === "GET") {
     const user = await requireUser(req, res); if (!user) return;
-    try {
-      if (!AUTH) return sendJson(res, 200, (await store.list()).map((b) => ({ ...b, role: "admin" })));
-      if (supaAccess) {
-        // Two requests at once: your memberships with each canvas's name, and canvases you created (older versions
-        // recorded an owner but no member list).
-        const [mine, owned] = await Promise.all([
-          supabase("GET", `canvas_members?user_id=eq.${user.id}&select=role,board:boards(id,updated_at,name:data->>name)`),
-          supabase("GET", `boards?data->>owner=eq.${user.id}&select=id,updated_at,name:data->>name`),
-        ]);
-        const rows = new Map(mine.filter((m) => m.board).map((m) => [m.board.id, { ...m.board, role: m.role }]));
-        const orphans = owned.filter((b) => !rows.has(b.id));
-        if (orphans.length) {
-          const withMembers = new Set((await supabase("GET", `canvas_members?canvas_id=in.${encodeURIComponent(inList(orphans.map((b) => b.id)))}&select=canvas_id`)).map((r) => r.canvas_id));
-          for (const b of orphans) if (!withMembers.has(b.id)) { await access.setMember(b.id, user.id, "admin"); rows.set(b.id, { ...b, role: "admin" }); }
-        }
-        const list = [...rows.values()].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-        return sendJson(res, 200, list.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, role: b.role })));
-      }
-      const mine = await access.memberships(user.id);
-      const roles = Object.fromEntries(mine.map((m) => [m.canvas, m.role]));
-      // canvases from older versions that this person created but nobody is a member of yet
-      for (const b of await store.list()) if (!roles[b.id] && b.owner === user.id && !(await access.members(b.id)).length) { await access.setMember(b.id, user.id, "admin"); roles[b.id] = "admin"; }
-      const list = await store.list(Object.keys(roles));
-      return sendJson(res, 200, list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: roles[b.id] })));
-    } catch (e) { return fail(res, e, "Couldn't load the list of canvases."); }
+    try { return sendJson(res, 200, await canvasesOf(user)); } catch (e) { return fail(res, e, "Couldn't load the list of canvases."); }
   }
 
   // Create: you become its admin.
   if (p === "/api/boards" && req.method === "POST") {
     const body = await readBody(req);
     const user = await requireUser(req, res); if (!user) return;
-    const name = String(body.name || "").trim().slice(0, 80) || "Untitled canvas";
-    const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
+    try { return sendJson(res, 201, await createCanvas(user, body.name)); } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+  }
+
+  // Personal access tokens for AI assistants (MCP). Managed only when signed in normally: a token can't make tokens.
+  if (p === "/api/tokens" || /^\/api\/tokens\/[0-9a-f-]{36}$/.test(p)) {
+    if (!AUTH) return sendJson(res, 400, { error: "Accounts are off." });
+    const user = await requireUser(req, res); if (!user) return;
     try {
-      await store.save(id, { name, owner: user.id, created_at: new Date().toISOString(), entities: {}, attrs: {}, links: {} });
-      if (AUTH) await access.setMember(id, user.id, "admin", user.id);
-      return sendJson(res, 201, { id, name });
-    } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+      if (p === "/api/tokens" && req.method === "GET") return sendJson(res, 200, { tokens: await tokens.list(user.id) });
+      if (p === "/api/tokens" && req.method === "POST") {
+        const body = await readBody(req);
+        const name = String(body.name || "").trim().slice(0, 60) || "AI assistant";
+        if ((await tokens.list(user.id)).length >= 10) return sendJson(res, 400, { error: "You have 10 tokens already. Revoke one you don't use first." });
+        const token = "cm_" + crypto.randomBytes(30).toString("base64url");
+        const row = await tokens.create(user.id, name, hashToken(token), token.slice(0, 7));
+        return sendJson(res, 201, { ...row, token }); // the only time the token itself is shown
+      }
+      if (req.method === "DELETE") { await tokens.revoke(user.id, p.split("/").pop()); forgetTokens(); return sendJson(res, 200, { ok: true }); }
+      return sendJson(res, 405, { error: "Not allowed." });
+    } catch (e) { return fail(res, e, "Couldn't change your tokens."); }
+  }
+
+  // MCP endpoint for AI assistants (see mcp.js). POST only; answers are plain JSON (no streaming, no sessions).
+  if (p === "/mcp") {
+    // Tokens are sent in a header, never as cookies, so any website may call this (MCP tools in the browser).
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id");
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+    if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+    const rpcError = (code, http, message) => { res.writeHead(http, { "Content-Type": "application/json", ...(http === 401 ? { "WWW-Authenticate": 'Bearer realm="comodel", error="invalid_token"' } : {}) }); res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } })); };
+    if (!AUTH) return rpcError(-32001, 400, "Accounts are off on this server.");
+    const user = await userFromApiToken(bearerOf(req));
+    if (!user) return rpcError(-32001, 401, "Missing or invalid token. Create one in Comodel: your profile menu -> AI access.");
+    if (!rateOk(user.tokenId)) return rpcError(-32002, 429, "Too many requests. Wait a minute.");
+    let body;
+    try { body = JSON.parse(await readRaw(req, 1_000_000)); } catch { return rpcError(-32700, 400, "That isn't valid JSON."); }
+    const many = Array.isArray(body);
+    const answers = (await Promise.all((many ? body : [body]).map((m) => mcp.handle(m, user)))).filter(Boolean);
+    if (!answers.length) { res.writeHead(202); return res.end(); } // only notifications
+    return sendJson(res, 200, many ? answers : answers[0]);
   }
 
   const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request|\/people)?$/);

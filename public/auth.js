@@ -99,6 +99,128 @@
   .acct-pass input { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--bg); color: var(--ink); font: inherit; }
   .acct-link { border: 0; background: transparent; color: var(--accent); padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; align-self: flex-start; }
   .acct-link:hover { text-decoration: underline; }`;
+  // ---------- AI access (MCP): personal access tokens + setup for AI assistants ----------
+  const aiCss = `
+  .ai-dlg { width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 32px); border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.3); font: 13.5px/1.5 var(--font-body, system-ui); }
+  .ai-dlg::backdrop { background: rgba(0,0,0,.35); }
+  .ai-in { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ai-head h3 { margin: 0; font: 600 17px var(--font-display, system-ui); }
+  .ai-x { border: 0; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; width: 30px; height: 30px; border-radius: 6px; }
+  .ai-x:hover { background: var(--accent-soft); color: var(--ink); }
+  .ai-dlg p { margin: 0; color: var(--muted); }
+  .ai-dlg h4 { margin: 4px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .ai-list { display: flex; flex-direction: column; }
+  .ai-tok { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .ai-tok:first-child { border-top: 0; }
+  .ai-tok .n { flex: 1; min-width: 140px; display: flex; flex-direction: column; }
+  .ai-tok .n small { color: var(--muted); font-size: 11.5px; }
+  .ai-tok code, .ai-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+  .ai-form { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ai-form input { flex: 1; min-width: 180px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--bg); color: var(--ink); font: inherit; }
+  .ai-new { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .ai-new b { color: var(--ink); }
+  .ai-copyrow { display: flex; gap: 8px; align-items: flex-start; }
+  .ai-code { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; word-break: break-all; margin: 0; color: var(--ink); }
+  .ai-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .ai-tabs button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .ai-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .ai-dlg .a-btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 6px; padding: 6px 11px; cursor: pointer; font: inherit; white-space: nowrap; }
+  .ai-dlg .a-btn:hover { border-color: var(--accent); }
+  .ai-dlg .a-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+  .ai-dlg .a-btn:disabled { opacity: .6; cursor: default; }
+  .ai-msg { min-height: 1.2em; font-size: 12.5px; color: var(--accent); }
+  .ai-msg.err { color: var(--danger, #b3261e); }`;
+  let aiDlg = null;
+  function aiEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function aiBtn(text, cls) { const b = aiEl("button", cls || "a-btn", text); b.type = "button"; return b; }
+  function copyBtn(getText, say) {
+    const b = aiBtn("Copy");
+    b.addEventListener("click", () => navigator.clipboard.writeText(getText()).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); }, () => say("Select the text and press Ctrl+C to copy.", true)));
+    return b;
+  }
+  const ago = (iso) => { if (!iso) return "never"; const s = (Date.now() - new Date(iso)) / 1000; if (s < 90) return "just now"; if (s < 5400) return Math.round(s / 60) + " min ago"; if (s < 129600) return Math.round(s / 3600) + " h ago"; return Math.round(s / 86400) + " days ago"; };
+  function setupSnippets(url, token) {
+    return {
+      "Claude Code": { where: "Run in a terminal:", text: `claude mcp add --transport http comodel ${url} --header "Authorization: Bearer ${token}"` },
+      "Cursor": { where: "Add to ~/.cursor/mcp.json (or the project's .cursor/mcp.json):", text: JSON.stringify({ mcpServers: { comodel: { url, headers: { Authorization: "Bearer " + token } } } }, null, 2) },
+      "Claude Desktop": { where: "Settings → Developer → Edit Config, then add (needs Node.js):", text: JSON.stringify({ mcpServers: { comodel: { command: "npx", args: ["-y", "mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"], env: { AUTH_HEADER: "Bearer " + token } } } }, null, 2) },
+      "Other": { where: "Any MCP client that supports remote (Streamable HTTP) servers:", text: `URL:     ${url}\nHeader:  Authorization: Bearer ${token}` },
+    };
+  }
+  function openAiDialog() {
+    if (!document.getElementById("ai-css")) { const s = document.createElement("style"); s.id = "ai-css"; s.textContent = aiCss; document.head.appendChild(s); }
+    if (!aiDlg) {
+      aiDlg = aiEl("dialog", "ai-dlg"); aiDlg.setAttribute("aria-labelledby", "ai-title");
+      document.body.appendChild(aiDlg);
+      aiDlg.addEventListener("click", (e) => { if (e.target === aiDlg) aiDlg.close(); }); // click outside closes
+    }
+    const url = location.origin + "/mcp";
+    const box = aiEl("div", "ai-in");
+    const head = aiEl("div", "ai-head"); const h = aiEl("h3", "", "AI access (MCP)"); h.id = "ai-title";
+    const x = aiBtn("×", "ai-x"); x.setAttribute("aria-label", "Close"); x.addEventListener("click", () => aiDlg.close());
+    head.append(h, x);
+    const intro = aiEl("p", "", "Let an AI assistant (Claude, Cursor, …) read and change your canvases. It acts as you, with your role on each canvas, and its changes show live to everyone. Create a token, then add Comodel to your assistant.");
+    const msg = aiEl("div", "ai-msg"); msg.setAttribute("role", "status");
+    const say = (t, err) => { msg.textContent = t || ""; msg.className = "ai-msg" + (err ? " err" : ""); };
+    const newBox = aiEl("div", "ai-new"); newBox.hidden = true;
+    const form = aiEl("form", "ai-form");
+    const nameIn = aiEl("input"); nameIn.placeholder = "Token name, e.g. Claude on my laptop"; nameIn.maxLength = 60; nameIn.setAttribute("aria-label", "Token name");
+    const create = aiBtn("Create token", "a-btn primary"); create.type = "submit";
+    form.append(nameIn, create);
+    const listH = aiEl("h4", "", "Your tokens"), list = aiEl("div", "ai-list");
+    box.append(head, intro, newBox, aiEl("h4", "", "New token"), form, msg, listH, list);
+    aiDlg.textContent = ""; aiDlg.appendChild(box);
+
+    async function load() {
+      list.textContent = "";
+      try {
+        const r = await api.authFetch("/api/tokens"); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+        if (!j.tokens.length) list.appendChild(aiEl("p", "", "No tokens yet."));
+        for (const t of j.tokens) {
+          const row = aiEl("div", "ai-tok"), n = aiEl("span", "n");
+          n.append(aiEl("b", "", t.name), aiEl("small", "", t.prefix + "…  ·  created " + ago(t.created_at) + "  ·  last used " + ago(t.last_used_at)));
+          const rm = aiBtn("Revoke");
+          rm.addEventListener("click", async () => {
+            if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = "Revoke? Click again"; return; }
+            rm.disabled = true;
+            const r2 = await api.authFetch("/api/tokens/" + t.id, { method: "DELETE" });
+            if (!r2.ok) { rm.disabled = false; return say("Couldn't revoke it. Try again.", true); }
+            say("Revoked \"" + t.name + "\". Assistants using it can't get in any more."); load();
+          });
+          row.append(n, rm); list.appendChild(row);
+        }
+      } catch (e) { say((e && e.message) || "Couldn't load your tokens.", true); }
+    }
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault(); create.disabled = true; say("Creating…");
+      try {
+        const r = await api.authFetch("/api/tokens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nameIn.value }) });
+        const j = await r.json(); if (!r.ok) throw new Error(j.error || "Couldn't create a token.");
+        nameIn.value = ""; say("");
+        // show the token once, with ready-to-paste setup for each assistant
+        newBox.textContent = ""; newBox.hidden = false;
+        newBox.appendChild(aiEl("div", "", "")).append(aiEl("b", "", "Copy your token now. "), document.createTextNode("You won't see it again; if you lose it, revoke it and make a new one. Keep it secret: anyone with it can change your canvases."));
+        const tokRow = aiEl("div", "ai-copyrow"), tokCode = aiEl("pre", "ai-code", j.token);
+        tokRow.append(tokCode, copyBtn(() => j.token, say));
+        const snippets = setupSnippets(url, j.token), tabs = aiEl("div", "ai-tabs"), where = aiEl("p", ""), snipRow = aiEl("div", "ai-copyrow"), snipCode = aiEl("pre", "ai-code");
+        let current = "Claude Code";
+        const show = (k) => { current = k; [...tabs.children].forEach((b) => b.setAttribute("aria-selected", String(b.textContent === k))); where.textContent = snippets[k].where; snipCode.textContent = snippets[k].text; };
+        Object.keys(snippets).forEach((k) => { const b = aiBtn(k, ""); b.setAttribute("role", "tab"); b.addEventListener("click", () => show(k)); tabs.appendChild(b); });
+        tabs.setAttribute("role", "tablist");
+        snipRow.append(snipCode, copyBtn(() => snippets[current].text, say));
+        newBox.append(tokRow, aiEl("h4", "", "Add Comodel to your assistant"), tabs, where, snipRow);
+        show("Claude Code");
+        load();
+      } catch (err) { say(err.message, true); }
+      create.disabled = false;
+    });
+    load();
+    if (!aiDlg.open) aiDlg.showModal();
+    nameIn.focus();
+  }
+  api.openAiAccess = openAiDialog;
+
   api.mountMenu = (host, opts = {}) => {
     if (!host || !api.profile) return;
     if (!document.getElementById("acct-css")) { const s = document.createElement("style"); s.id = "acct-css"; s.textContent = css; document.head.appendChild(s); }
@@ -153,7 +275,10 @@
     const save = document.createElement("button"); save.type = "button"; save.className = "a-btn primary"; save.textContent = "Save profile";
     const out = document.createElement("button"); out.type = "button"; out.className = "a-btn"; out.textContent = "Sign out";
     const row = document.createElement("div"); row.className = "acct-row"; row.append(out, save);
-    menu.append(top, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, document.createElement("hr"), pass, msg, row);
+    // AI assistants (MCP): tokens and setup, in a window of its own
+    const aiLink = document.createElement("button"); aiLink.type = "button"; aiLink.className = "acct-link"; aiLink.textContent = "AI access (MCP)…";
+    aiLink.addEventListener("click", () => { open(false); openAiDialog(); });
+    menu.append(top, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, document.createElement("hr"), pass, aiLink, msg, row);
     host.append(btn, menu);
     const fill = () => {
       whoName.textContent = api.profile.display_name; whoMail.textContent = api.profile.email || "";
