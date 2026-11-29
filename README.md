@@ -2,6 +2,12 @@
 
 Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
 
+## Canvases
+- **`/boards`** lists every canvas and has **New canvas**. Each canvas has its own link, `/b/<id>`, and its own live room.
+- The main canvas is at `/` (and `/b/main`). Click a canvas's name at the top to rename it.
+- Saved as one row per canvas in the Supabase `boards` table (locally: `schema.json` for the main canvas, `boards/<id>.json` for others).
+- A wrong `/b/...` link shows "This canvas doesn't exist" instead of creating one.
+
 ## Using the board
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
 - **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.

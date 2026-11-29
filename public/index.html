@@ -47,6 +47,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; margin-right: auto; }
 .brand small { font-family: var(--font-mono); font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.brand { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.brandlink { color: var(--ink); text-decoration: none; white-space: nowrap; }
+.brandlink:hover { color: var(--accent); }
+.slash { color: var(--line); font-weight: 400; }
+.boardname { font-family: var(--font-display); font-weight: 600; font-size: 16px; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; min-width: 0; width: 16ch; max-width: 40vw; }
+.boardname:hover { border-color: var(--line); }
+.boardname:focus { border-color: var(--accent); outline: none; background: var(--surface); }
+a.btn { text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; }
 .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 7px 12px; font-weight: 500; font-size: 13px; }
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
@@ -178,7 +186,8 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 <body>
 
 <header class="bar">
-  <div class="brand">Schema Board<small id="status">connecting…</small></div>
+  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Schema Board</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small></div>
+  <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
   <span class="people" id="people" hidden><span class="dot"></span><span id="peopleText"></span></span>
   <button class="btn primary" id="addEntity">+ Table</button>
   <button class="btn" id="linkMode">Link tables</button>
@@ -968,14 +977,38 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   });
   render();
 
+  // ---------- which canvas: /b/<id>, or the main canvas at / ----------
+  const boardMatch = location.pathname.match(/^\/b\/([A-Za-z0-9_-]{1,40})\/?$/);
+  const BOARD = boardMatch ? boardMatch[1] : "";
+  let boardMissing = false;
+  function showBoardName(name) {
+    if (document.activeElement !== $("boardName")) $("boardName").value = name;
+    document.title = name + " · Schema Board";
+  }
+  $("boardName").addEventListener("change", () => {
+    const name = $("boardName").value.trim();
+    if (!name) return;
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "rename", name }));
+  });
+  $("boardName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("boardName").blur(); });
+
   function connect() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
-    ws = new WebSocket(proto + location.host);
+    ws = new WebSocket(proto + location.host + "/ws" + (BOARD ? "?board=" + encodeURIComponent(BOARD) : ""));
     $("status").textContent = "connecting…";
     ws.onopen = () => { $("status").textContent = "live"; $("notice").hidden = true; };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === "missing") {
+        boardMissing = true;
+        $("status").textContent = "not found";
+        showNotice("This canvas doesn't exist (the link may be wrong). Open Canvases to see all of them or make a new one.");
+        return;
+      }
+      if (msg.type === "error") { showNotice(msg.message || "Couldn't load this canvas."); return; }
+      if (msg.type === "board" && msg.board) { showBoardName(msg.board.name); return; }
       if (msg.type === "init") {
+        if (msg.board) showBoardName(msg.board.name);
         state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {};
         render();
         if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema
@@ -994,6 +1027,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
       }
     };
     ws.onclose = () => {
+      if (boardMissing) return; // nothing to reconnect to
       $("status").textContent = "offline";
       $("people").hidden = true;
       showNotice("Lost connection to the server. Retrying…");

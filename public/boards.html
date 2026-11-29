@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canvases · Schema Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: the same slim top bar as the board, then a centred column: "new canvas" form above a list of canvases. */
+:root {
+  --bg: #eef2f3; --grid: #c9d3d6; --surface: #ffffff; --ink: #1b2630; --muted: #5d6b75; --line: #d5dde0;
+  --accent: #0d7480; --accent-soft: #d8eef0; --danger: #b3261e;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --danger: #ff8a80; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --danger: #ff8a80; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; font-size: 14px; background: var(--bg); color: var(--ink); font-family: var(--font-body);
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px; }
+button, input { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar { display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+main { max-width: 720px; margin: 0 auto; padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
+h1 { font-family: var(--font-display); font-size: 26px; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: -10px 0 0; line-height: 1.5; }
+form { display: flex; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+form input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 10px; font-size: 15px; }
+form input:focus-visible { outline: none; }
+form:focus-within { border-color: var(--accent); }
+.btn { border: 1px solid var(--accent); background: var(--accent); color: var(--surface); border-radius: 7px; padding: 8px 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn:disabled { opacity: .6; cursor: default; }
+.msg { min-height: 1.2em; font-size: 13px; color: var(--muted); }
+.msg.err { color: var(--danger); }
+.list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
+.item:first-child { border-top: 0; }
+.item:hover { background: var(--accent-soft); }
+.item .name { font-family: var(--font-display); font-weight: 600; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+.item .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item .link { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
+.empty { padding: 24px 16px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<header class="bar"><a class="brand" href="/">Schema Board</a></header>
+<main>
+  <h1>Canvases</h1>
+  <p class="sub">Each canvas is a separate schema with its own link. Share a canvas's link with the people who should work on it.</p>
+  <form id="newForm">
+    <input id="newName" maxlength="80" placeholder="Name for a new canvas, e.g. Billing service" autocomplete="off" aria-label="New canvas name">
+    <button class="btn" id="newBtn" type="submit">New canvas</button>
+  </form>
+  <div class="msg" id="msg" role="status"></div>
+  <div class="list" id="list"><div class="empty">Loading canvases…</div></div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const ago = (iso) => {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return "just now";
+    const m = s / 60, h = m / 60, d = h / 24;
+    if (m < 60) return Math.round(m) + " min ago";
+    if (h < 24) return Math.round(h) + " h ago";
+    if (d < 30) return Math.round(d) + (Math.round(d) === 1 ? " day ago" : " days ago");
+    return new Date(iso).toLocaleDateString();
+  };
+  const linkFor = (id) => location.origin + "/b/" + id;
+  async function load() {
+    const list = $("list");
+    try {
+      const r = await fetch("/api/boards");
+      if (!r.ok) throw new Error();
+      const boards = await r.json();
+      list.textContent = "";
+      if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "No canvases yet. Name one above to create it." })); return; }
+      for (const b of boards) {
+        const a = document.createElement("a");
+        a.className = "item"; a.href = "/b/" + encodeURIComponent(b.id);
+        const name = document.createElement("span"); name.className = "name"; name.textContent = b.name;
+        const when = document.createElement("span"); when.className = "when"; when.textContent = b.updated_at ? "edited " + ago(b.updated_at) : "";
+        const link = document.createElement("span"); link.className = "link"; link.textContent = linkFor(b.id);
+        a.append(name, when, link); list.appendChild(a);
+      }
+    } catch { list.innerHTML = '<div class="empty">Couldn\'t load the canvases. Refresh to try again.</div>'; }
+  }
+  $("newForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("newBtn"), msg = $("msg");
+    btn.disabled = true; msg.className = "msg"; msg.textContent = "Creating…";
+    try {
+      const r = await fetch("/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: $("newName").value }) });
+      if (!r.ok) throw new Error();
+      const { id } = await r.json();
+      location.href = "/b/" + encodeURIComponent(id);
+    } catch { msg.className = "msg err"; msg.textContent = "Couldn't create the canvas. Try again in a moment."; btn.disabled = false; }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

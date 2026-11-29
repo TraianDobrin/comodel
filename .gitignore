@@ -5,3 +5,5 @@ node_modules/
 # local board data and backups (the real board lives in Supabase)
 schema.json
 schema.backup-*.json
+# local canvases (the real ones live in Supabase)
+boards/
