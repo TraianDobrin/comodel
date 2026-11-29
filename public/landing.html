@@ -7,6 +7,8 @@
 <meta name="description" content="Comodel is a shared canvas for designing database schemas with your team: tables, primary and foreign keys, and relationships, edited together in real time. Export to SQL when you're ready.">
 <link rel="canonical" href="https://comodel.app/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Comodel">
 <meta property="og:url" content="https://comodel.app/">
@@ -49,7 +51,8 @@ a { color: inherit; }
 .top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .top .wrap { display: flex; align-items: center; gap: 12px; height: 60px; }
 .logo { display: flex; align-items: center; gap: 9px; text-decoration: none; font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
-.logo img { width: 26px; height: 26px; }
+.logo .brandmark img { width: 28px; height: 28px; }
+.logo .brandmark { margin-right: 0; }
 .top .grow { flex: 1; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; padding: 9px 15px; font: 500 14px var(--font-body); text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--accent); }
@@ -136,7 +139,7 @@ footer a { color: var(--muted); }
 
 <header class="top">
   <div class="wrap">
-    <a class="logo" href="/"><img src="/favicon.svg" alt="">Comodel</a>
+    <a class="logo" href="/"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a>
     <span class="grow"></span>
     <span id="themePick"></span>
     <a class="btn ghost signin" href="/login?next=%2Fboards">Sign in</a>

@@ -16,7 +16,16 @@
   // Doubled :root so these beat each page's own light/dark rules whatever order the styles load in.
   const css = THEMES.filter((t) => t.c).map((t) =>
     `:root:root[data-theme="${t.id}"]{${Object.entries(t.c).map(([k, v]) => `--${k}:${v}`).join(";")};color-scheme:${t.dark ? "dark" : "light"}}`).join("\n");
-  const style = document.createElement("style"); style.id = "sb-themes"; style.textContent = css;
+  // The logo comes in a light and a dark version; show the one that fits the theme in use.
+  const DARK = THEMES.filter((t) => t.dark).map((t) => t.id);
+  const logoCss = `
+.brandmark { display: inline-flex; vertical-align: -4px; margin-right: 8px; flex: none; }
+.brandmark img { width: 20px; height: 20px; display: block; }
+.brandmark .mk-d { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .brandmark .mk-l { display: none; } :root:not([data-theme]) .brandmark .mk-d { display: block; } }
+${DARK.map((d) => `:root[data-theme="${d}"] .brandmark .mk-l`).join(",")} { display: none; }
+${DARK.map((d) => `:root[data-theme="${d}"] .brandmark .mk-d`).join(",")} { display: block; }`;
+  const style = document.createElement("style"); style.id = "sb-themes"; style.textContent = css + "\n" + logoCss;
   document.head.appendChild(style);
 
   const read = () => { try { return localStorage.getItem(KEY) || "system"; } catch { return "system"; } };

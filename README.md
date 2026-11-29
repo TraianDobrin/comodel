@@ -60,6 +60,11 @@ Set `GOATCOUNTER_CODE` in Render to your GoatCounter name (e.g. `schemaboard` fo
 and the stats appear in your GoatCounter dashboard. Canvas links are counted as `/canvas`, so canvas ids
 aren't sent. Without the setting, nothing is counted. Who has an account: Supabase -> Authentication -> Users.
 
+## Logo
+The logo (two overlapping blocks; the shared corner is the part people share) is in `public/logo/` in light and dark
+versions; page headers show the one that fits the theme in use (`theme.js`). `favicon.svg` follows the browser's
+light/dark mode; `favicon-32.png`, `apple-touch-icon.png` (iPhone home screen) and `icon-192/512.png` are PNG versions.
+
 ## Themes
 The palette button in the top bar (board, Canvases, login) picks a theme: System, Light, Dark, Blueprint, Forest,
 Lavender or High contrast. It's remembered per browser (`public/theme.js` holds the colors).

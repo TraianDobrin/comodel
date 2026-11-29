@@ -6,6 +6,8 @@
 <meta name="description" content="Comodel: design database schemas together, live. Tables, keys and links on a shared canvas.">
 <title>Sign in · Comodel</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
 /* Layout: the dotted board background with one centred card: a sign-in / create-account switch above the form. */
@@ -64,7 +66,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <body>
 <div id="themePick" style="position:fixed; top:calc(12px + env(safe-area-inset-top, 0px)); right:max(12px, env(safe-area-inset-right, 0px))"></div>
 <main class="card">
-  <div class="brand">Comodel<small>Design database schemas together, live.</small></div>
+  <div class="brand"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel<small>Design database schemas together, live.</small></div>
 
   <div id="off" hidden>
     <p>Accounts aren't set up on this server, so there's nothing to sign in to. <a href="/">Open the board</a>.</p>

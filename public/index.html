@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="description" content="Comodel: design database schemas together, live. Tables, keys and links on a shared canvas.">
 <title>Comodel</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
@@ -309,7 +311,7 @@ body.guest #canvasesBtn { display: none; }
 <body>
 
 <header class="bar">
-  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Comodel</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
+  <div class="brand"><a class="brandlink" href="/boards" title="All canvases"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
   <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
   <button class="btn" id="shareBtn" hidden>Share</button>
   <span class="peoplewrap"><button class="people" id="people" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="peoplePop" title="Who's on this canvas"><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></button>
