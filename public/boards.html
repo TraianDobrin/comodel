@@ -42,17 +42,27 @@ form:focus-within { border-color: var(--accent); }
 .msg { min-height: 1.2em; font-size: 13px; color: var(--muted); }
 .msg.err { color: var(--danger); }
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 14px 16px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
+.item { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-top: 1px solid var(--line); }
 .item:first-child { border-top: 0; }
 .item:hover { background: var(--accent-soft); }
+.item .open { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-decoration: none; color: inherit; }
 .item .name { font-family: var(--font-display); font-weight: 600; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
 .item .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .item .link { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
+.item .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.del { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.del:hover { color: var(--danger); border-color: var(--danger); }
+/* inline confirmation that replaces the row's buttons */
+.confirm { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; font-size: 13px; }
+.confirm span { color: var(--danger); }
+.confirm .yes { border: 1px solid var(--danger); background: var(--danger); color: var(--surface); border-radius: 6px; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+.confirm .no { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+@media (max-width: 520px) { .item { flex-wrap: wrap; } .confirm { width: 100%; justify-content: flex-start; } }
 .empty { padding: 24px 16px; color: var(--muted); text-align: center; }
 </style>
 </head>
 <body>
-<header class="bar"><a class="brand" href="/">Schema Board</a></header>
+<header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto" id="account"></span></header>
 <main>
   <h1>Canvases</h1>
   <p class="sub">Each canvas is a separate schema with its own link. Share a canvas's link with the people who should work on it.</p>
@@ -63,6 +73,9 @@ form:focus-within { border-color: var(--accent); }
   <div class="msg" id="msg" role="status"></div>
   <div class="list" id="list"><div class="empty">Loading canvases…</div></div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="/config.js"></script>
+<script src="/auth.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -76,22 +89,51 @@ form:focus-within { border-color: var(--accent); }
     return new Date(iso).toLocaleDateString();
   };
   const linkFor = (id) => location.origin + "/b/" + id;
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function row(b) {
+    const item = mk("div", "item");
+    const open = mk("a", "open"); open.href = "/b/" + encodeURIComponent(b.id);
+    open.append(mk("span", "name", b.name), mk("span", "when", b.updated_at ? "edited " + ago(b.updated_at) : ""), mk("span", "link", b.main ? location.origin + "/" : linkFor(b.id)));
+    item.appendChild(open);
+    if (b.main) { const t = mk("span", "tag", "Main"); t.title = "The main canvas opens at the site's address and can't be deleted."; item.appendChild(t); return item; }
+    const del = mk("button", "del", "Delete"); del.type = "button"; del.setAttribute("aria-label", "Delete " + b.name);
+    del.addEventListener("click", () => askDelete(item, b, del));
+    item.appendChild(del);
+    return item;
+  }
+  // Two steps: Delete -> "Delete X for everyone? This can't be undone." -> Delete / Cancel.
+  function askDelete(item, b, delBtn) {
+    delBtn.hidden = true;
+    const box = mk("div", "confirm");
+    const q = mk("span", "", "Delete “" + b.name + "” for everyone? This can't be undone.");
+    const yes = mk("button", "yes", "Delete"); yes.type = "button";
+    const no = mk("button", "no", "Cancel"); no.type = "button";
+    no.addEventListener("click", () => { box.remove(); delBtn.hidden = false; delBtn.focus(); });
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true; yes.textContent = "Deleting…";
+      try {
+        const r = await SBAuth.authFetch("/api/boards/" + encodeURIComponent(b.id), { method: "DELETE" });
+        if (!r.ok) throw new Error();
+        item.remove();
+        const msg = $("msg"); msg.className = "msg"; msg.textContent = "Deleted “" + b.name + "”.";
+        if (!$("list").children.length) load();
+      } catch {
+        q.textContent = "Couldn't delete it. Try again in a moment."; yes.disabled = no.disabled = false; yes.textContent = "Delete";
+      }
+    });
+    box.append(q, no, yes);
+    item.appendChild(box);
+    no.focus();
+  }
   async function load() {
     const list = $("list");
     try {
-      const r = await fetch("/api/boards");
+      const r = await SBAuth.authFetch("/api/boards");
       if (!r.ok) throw new Error();
       const boards = await r.json();
       list.textContent = "";
       if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "No canvases yet. Name one above to create it." })); return; }
-      for (const b of boards) {
-        const a = document.createElement("a");
-        a.className = "item"; a.href = "/b/" + encodeURIComponent(b.id);
-        const name = document.createElement("span"); name.className = "name"; name.textContent = b.name;
-        const when = document.createElement("span"); when.className = "when"; when.textContent = b.updated_at ? "edited " + ago(b.updated_at) : "";
-        const link = document.createElement("span"); link.className = "link"; link.textContent = linkFor(b.id);
-        a.append(name, when, link); list.appendChild(a);
-      }
+      for (const b of boards) list.appendChild(row(b));
     } catch { list.innerHTML = '<div class="empty">Couldn\'t load the canvases. Refresh to try again.</div>'; }
   }
   $("newForm").addEventListener("submit", async (e) => {
@@ -99,13 +141,14 @@ form:focus-within { border-color: var(--accent); }
     const btn = $("newBtn"), msg = $("msg");
     btn.disabled = true; msg.className = "msg"; msg.textContent = "Creating…";
     try {
-      const r = await fetch("/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: $("newName").value }) });
+      const r = await SBAuth.authFetch("/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: $("newName").value }) });
       if (!r.ok) throw new Error();
       const { id } = await r.json();
       location.href = "/b/" + encodeURIComponent(id);
     } catch { msg.className = "msg err"; msg.textContent = "Couldn't create the canvas. Try again in a moment."; btn.disabled = false; }
   });
-  load();
+  // wait for sign-in (redirects to /login if needed), then show the account menu and the list
+  SBAuth.ready.then(() => { SBAuth.mountMenu($("account")); load(); });
 })();
 </script>
 </body>

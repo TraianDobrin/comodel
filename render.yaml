@@ -14,3 +14,6 @@ services:
         sync: false
       - key: BOARD_ID
         value: main
+      # public key (safe in web pages); turns on sign-in
+      - key: SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_h46J7TDTrnK20gaxbSu8YA_EmKft5O8

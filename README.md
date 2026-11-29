@@ -2,11 +2,23 @@
 
 Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
 
+## Accounts
+- Sign in with email and password (Supabase Auth) at `/login`; create an account there too. Forgot password sends a reset link.
+- Everyone must sign in to open canvases or use the API. Access rules (link vs. invited, read-only vs. edit) come later;
+  new canvases already record their `owner`.
+- Each account has a profile (`profiles` table, created automatically on sign-up, see `supabase-profiles.sql`):
+  display name and color, editable from the round account button in the top bar. People on a canvas show as colored initials.
+- Turned on by `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`. Without them (e.g. plain local runs) there's no sign-in.
+- Supabase settings: Authentication -> URL Configuration -> Site URL = the app's address, and add
+  `https://<app>/**` and `http://localhost:3000/**` to Redirect URLs (used by confirmation and reset emails).
+
 ## Canvases
 - **`/boards`** lists every canvas and has **New canvas**. Each canvas has its own link, `/b/<id>`, and its own live room.
 - The main canvas is at `/` (and `/b/main`). Click a canvas's name at the top to rename it.
 - Saved as one row per canvas in the Supabase `boards` table (locally: `schema.json` for the main canvas, `boards/<id>.json` for others).
 - A wrong `/b/...` link shows "This canvas doesn't exist" instead of creating one.
+- **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
+  The main canvas can't be deleted.
 
 ## Using the board
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
@@ -49,6 +61,7 @@ Anyone with the link can edit the board, so share it only with your team.
 | Variable | What it does |
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Save the board in Supabase (table `boards`). Without them, saves to `DATA_FILE`. |
+| `SUPABASE_PUBLISHABLE_KEY` | Public key; turns on sign-in. |
 | `BOARD_ID` | Which row of `boards` to use (default `main`). |
 | `DATA_FILE` | Local save file (default `schema.json`). |
 | `PORT` | Set by Render automatically. |

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Schema Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: the dotted board background with one centred card: a sign-in / create-account switch above the form. */
+:root {
+  --bg: #eef2f3; --grid: #c9d3d6; --surface: #ffffff; --ink: #1b2630; --muted: #5d6b75; --line: #d5dde0;
+  --accent: #0d7480; --accent-soft: #d8eef0; --danger: #b3261e; --pk: #b86a00;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --danger: #ff8a80; --pk: #f0a640; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #12191e; --grid: #26333b; --surface: #1b252c; --ink: #e4ecef; --muted: #93a3ad; --line: #2e3c45;
+  --accent: #4cc0cb; --accent-soft: #173a40; --danger: #ff8a80; --pk: #f0a640; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-size: 14px; color: var(--ink); font-family: var(--font-body);
+  background: var(--bg); background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px;
+  padding-block: 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+button, input { font: inherit; color: inherit; }
+.card { width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.08); padding: 28px; display: flex; flex-direction: column; gap: 18px; }
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.01em; }
+.brand small { display: block; font-family: var(--font-body); font-weight: 400; font-size: 13px; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
+/* a tiny "table" motif: one key row, like the board's cards */
+.motif { font-family: var(--font-mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.motif div { padding: 4px 10px; border-top: 1px solid var(--line); }
+.motif div:first-child { border-top: 0; background: var(--accent-soft); color: var(--ink); font-family: var(--font-display); font-weight: 600; font-size: 12px; }
+.motif .k { background: color-mix(in srgb, var(--pk) 12%, transparent); box-shadow: inset 3px 0 0 var(--pk); }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg); border-radius: 8px; padding: 3px; }
+.tabs button { border: 0; background: transparent; border-radius: 6px; padding: 7px; font-weight: 500; cursor: pointer; color: var(--muted); }
+.tabs button[aria-selected=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+form { display: flex; flex-direction: column; gap: 12px; }
+label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
+input { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--bg); font-size: 15px; }
+input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.primary { border: 0; background: var(--accent); color: var(--surface); border-radius: 8px; padding: 11px; font-weight: 600; cursor: pointer; }
+.primary:disabled { opacity: .6; cursor: default; }
+.link { border: 0; background: transparent; color: var(--accent); padding: 0; cursor: pointer; font-size: 13px; align-self: flex-start; }
+.link:hover { text-decoration: underline; }
+.msg { font-size: 13px; line-height: 1.45; min-height: 1.2em; color: var(--muted); }
+.msg.err { color: var(--danger); }
+.msg.ok { color: var(--accent); }
+h2 { font-family: var(--font-display); font-size: 17px; margin: 0; }
+p { margin: 0; color: var(--muted); line-height: 1.5; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">Schema Board<small>Design database schemas together, live.</small></div>
+  <div class="motif" aria-hidden="true"><div>profiles</div><div class="k">id uuid · pk</div><div>display_name text</div></div>
+
+  <div id="off" hidden>
+    <p>Accounts aren't set up on this server, so there's nothing to sign in to. <a href="/">Open the board</a>.</p>
+  </div>
+
+  <div id="auth">
+    <div class="tabs" role="tablist">
+      <button id="tabIn" role="tab" aria-selected="true" aria-controls="signIn">Sign in</button>
+      <button id="tabUp" role="tab" aria-selected="false" aria-controls="signUp">Create account</button>
+    </div>
+
+    <form id="signIn" style="margin-top:16px">
+      <label>Email<input id="inEmail" type="email" autocomplete="email" required></label>
+      <label>Password<input id="inPass" type="password" autocomplete="current-password" required></label>
+      <button class="primary" id="inBtn" type="submit">Sign in</button>
+      <button class="link" id="forgot" type="button">Forgot your password?</button>
+    </form>
+
+    <form id="signUp" style="margin-top:16px" hidden>
+      <label>Your name<input id="upName" type="text" autocomplete="name" maxlength="60" required placeholder="Shown to people on the board"></label>
+      <label>Email<input id="upEmail" type="email" autocomplete="email" required></label>
+      <label>Password<input id="upPass" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
+      <button class="primary" id="upBtn" type="submit">Create account</button>
+    </form>
+
+    <form id="reset" style="margin-top:16px" hidden>
+      <h2>Reset your password</h2>
+      <p>We'll email you a link to choose a new password.</p>
+      <label>Email<input id="resetEmail" type="email" autocomplete="email" required></label>
+      <button class="primary" id="resetBtn" type="submit">Send reset link</button>
+      <button class="link" id="backIn" type="button">Back to sign in</button>
+    </form>
+
+    <form id="newPass" style="margin-top:16px" hidden>
+      <h2>Choose a new password</h2>
+      <label>New password<input id="newPassIn" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
+      <button class="primary" id="newPassBtn" type="submit">Save password</button>
+    </form>
+  </div>
+
+  <div class="msg" id="msg" role="status"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="/config.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cfg = window.SB_CONFIG || {};
+  if (!cfg.url || !cfg.key || !window.supabase) { $("auth").hidden = true; $("off").hidden = false; return; }
+  const client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+
+  // where to go after signing in: only paths on this site
+  const raw = new URLSearchParams(location.search).get("next") || "/boards";
+  const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/boards";
+  const go = () => location.replace(next);
+  const say = (text, kind) => { const m = $("msg"); m.textContent = text; m.className = "msg" + (kind ? " " + kind : ""); };
+  const show = (form) => { for (const f of ["signIn", "signUp", "reset", "newPass"]) $(f).hidden = f !== form; say(""); };
+  const tab = (up) => { $("tabIn").setAttribute("aria-selected", String(!up)); $("tabUp").setAttribute("aria-selected", String(up)); show(up ? "signUp" : "signIn"); };
+  $("tabIn").addEventListener("click", () => tab(false));
+  $("tabUp").addEventListener("click", () => tab(true));
+  $("forgot").addEventListener("click", () => { show("reset"); $("resetEmail").value = $("inEmail").value; $("resetEmail").focus(); });
+  $("backIn").addEventListener("click", () => tab(false));
+
+  let recovering = false;
+  client.auth.onAuthStateChange((event) => {
+    if (event === "PASSWORD_RECOVERY") { recovering = true; $("tabIn").parentElement.hidden = true; show("newPass"); $("newPassIn").focus(); }
+  });
+  // already signed in (e.g. came back from the confirmation email)? go straight on
+  client.auth.getSession().then(({ data }) => { if (data.session && !recovering && !location.hash.includes("type=recovery")) go(); });
+
+  const busy = (btn, on, label) => { btn.disabled = on; if (label) btn.textContent = label; };
+  const friendly = (e) => {
+    const m = String((e && e.message) || "");
+    if (/invalid login/i.test(m)) return "Wrong email or password.";
+    if (/email not confirmed/i.test(m)) return "Confirm your email first: open the link we sent you, then sign in.";
+    if (/already registered|already exists/i.test(m)) return "There's already an account with this email. Sign in instead.";
+    if (/rate limit|too many/i.test(m)) return "Too many tries. Wait a minute and try again.";
+    if (/password/i.test(m)) return m;
+    return "Something went wrong. Try again in a moment.";
+  };
+
+  $("signIn").addEventListener("submit", async (e) => {
+    e.preventDefault(); busy($("inBtn"), true, "Signing in…"); say("");
+    const { error } = await client.auth.signInWithPassword({ email: $("inEmail").value.trim(), password: $("inPass").value });
+    if (error) { busy($("inBtn"), false, "Sign in"); return say(friendly(error), "err"); }
+    go();
+  });
+  $("signUp").addEventListener("submit", async (e) => {
+    e.preventDefault(); busy($("upBtn"), true, "Creating…"); say("");
+    const { data, error } = await client.auth.signUp({
+      email: $("upEmail").value.trim(), password: $("upPass").value,
+      options: { data: { display_name: $("upName").value.trim() }, emailRedirectTo: location.origin + "/login?next=" + encodeURIComponent(next) },
+    });
+    busy($("upBtn"), false, "Create account");
+    if (error) return say(friendly(error), "err");
+    if (data.session) return go(); // email confirmation is off
+    say("Almost done: we sent a confirmation link to " + $("upEmail").value.trim() + ". Open it, and you'll be signed in.", "ok");
+  });
+  $("reset").addEventListener("submit", async (e) => {
+    e.preventDefault(); busy($("resetBtn"), true, "Sending…");
+    const { error } = await client.auth.resetPasswordForEmail($("resetEmail").value.trim(), { redirectTo: location.origin + "/login" });
+    busy($("resetBtn"), false, "Send reset link");
+    if (error) return say(friendly(error), "err");
+    say("If there's an account for that email, a reset link is on its way.", "ok");
+  });
+  $("newPass").addEventListener("submit", async (e) => {
+    e.preventDefault(); busy($("newPassBtn"), true, "Saving…");
+    const { error } = await client.auth.updateUser({ password: $("newPassIn").value });
+    busy($("newPassBtn"), false, "Save password");
+    if (error) return say(friendly(error), "err");
+    say("Password changed. Opening your canvases…", "ok"); setTimeout(go, 800);
+  });
+})();
+</script>
+</body>
+</html>
