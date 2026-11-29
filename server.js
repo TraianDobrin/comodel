@@ -484,6 +484,28 @@ function applyOps(b, ops, user) {
   if (!b.clients.size) scheduleUnload(b);
 }
 
+// ---- versions: named snapshots of a canvas (tables, columns, links, positions) ----
+// Supabase table canvas_versions (supabase-versions.sql); locally BOARDS_DIR/versions.json.
+const MAX_VERSIONS = 50;
+const snapshotOf = (st) => JSON.parse(JSON.stringify({ entities: st.entities || {}, attrs: st.attrs || {}, links: st.links || {} }));
+const versionRow = (r) => ({ id: r.id, name: r.name, created_by: r.created_by || null, created_at: r.created_at });
+const versions = supabase ? {
+  async list(canvas) { return (await supabase("GET", `canvas_versions?canvas_id=eq.${encodeURIComponent(canvas)}&select=id,name,created_by,created_at&order=created_at.desc`)).map(versionRow); },
+  async get(canvas, id) { const r = await supabase("GET", `canvas_versions?canvas_id=eq.${encodeURIComponent(canvas)}&id=eq.${id}&select=id,name,data,created_by,created_at`); return r[0] || null; },
+  async create(canvas, name, data, uid) { const r = await supabase("POST", "canvas_versions", { canvas_id: canvas, name, data, created_by: uid || null }, "return=representation"); return versionRow(r[0]); },
+  async remove(canvas, id) { await supabase("DELETE", `canvas_versions?canvas_id=eq.${encodeURIComponent(canvas)}&id=eq.${id}`, undefined, "return=minimal"); },
+} : (() => {
+  const FILE = path.join(BOARDS_DIR, "versions.json");
+  const read = () => readJson(FILE) || [];
+  const write = async (all) => { await fs.promises.mkdir(BOARDS_DIR, { recursive: true }); await fs.promises.writeFile(FILE, JSON.stringify(all)); };
+  return {
+    async list(canvas) { return read().filter((v) => v.canvas_id === canvas).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(versionRow); },
+    async get(canvas, id) { return read().find((v) => v.canvas_id === canvas && v.id === id) || null; },
+    async create(canvas, name, data, uid) { const row = { id: crypto.randomUUID(), canvas_id: canvas, name, data, created_by: uid || null, created_at: new Date().toISOString() }; await write([...read(), row]); return versionRow(row); },
+    async remove(canvas, id) { await write(read().filter((v) => !(v.canvas_id === canvas && v.id === id))); },
+  };
+})();
+
 // ---- personal access tokens (AI assistants) ----
 // Only a SHA-256 hash of each token is stored (supabase-tokens.sql; locally BOARDS_DIR/tokens.json).
 const hashToken = (t) => crypto.createHash("sha256").update(String(t)).digest("hex");
@@ -632,6 +654,61 @@ const server = http.createServer(async (req, res) => {
     const answers = (await Promise.all((many ? body : [body]).map((m) => mcp.handle(m, user)))).filter(Boolean);
     if (!answers.length) { res.writeHead(202); return res.end(); } // only notifications
     return sendJson(res, 200, many ? answers : answers[0]);
+  }
+
+  // Versions: list / save (GET, POST), one with its data (GET), restore (POST .../restore), delete (DELETE).
+  const vm = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})\/versions(?:\/([0-9a-f-]{36}))?(\/restore)?$/);
+  if (vm) {
+    const [, id, vid, restore] = vm;
+    const user = await requireUser(req, res); if (!user) return;
+    let role;
+    try { role = await roleFor(user, id); } catch (e) { return fail(res, e, "Couldn't check your access."); }
+    if (!role) return sendJson(res, 403, { error: "You don't have access to this canvas." });
+    try {
+      if (!vid && req.method === "GET") {
+        const list = await versions.list(id);
+        const names = AUTH ? await access.profiles([...new Set(list.map((v) => v.created_by).filter(Boolean))]) : {};
+        return sendJson(res, 200, { versions: list.map((v) => ({ ...v, by: (names[v.created_by] || {}).name || null, mine: !!user.id && v.created_by === user.id })), role });
+      }
+      if (!vid && req.method === "POST") {
+        if (!atLeast(role, "edit")) return sendJson(res, 403, { error: "Only editors and admins can save versions." });
+        const body = await readBody(req);
+        const name = String(body.name || "").trim().slice(0, 80) || "Version " + new Date().toISOString().slice(0, 16).replace("T", " ");
+        const b = await getBoard(id); if (!b) return sendJson(res, 404, { error: "This canvas doesn't exist." });
+        if ((await versions.list(id)).length >= MAX_VERSIONS) return sendJson(res, 400, { error: "This canvas has " + MAX_VERSIONS + " versions. Delete some old ones first." });
+        const v = await versions.create(id, name, snapshotOf(b.state), user.id);
+        broadcast(b, { type: "versions_changed" });
+        return sendJson(res, 201, v);
+      }
+      if (vid && !restore && req.method === "GET") {
+        const v = await versions.get(id, vid); if (!v) return sendJson(res, 404, { error: "That version is gone." });
+        return sendJson(res, 200, { ...versionRow(v), data: v.data });
+      }
+      if (vid && !restore && req.method === "DELETE") {
+        const v = await versions.get(id, vid); if (!v) return sendJson(res, 404, { error: "That version is gone." });
+        if (!atLeast(role, "admin") && !(user.id && v.created_by === user.id)) return sendJson(res, 403, { error: "Only admins, or whoever saved it, can delete a version." });
+        await versions.remove(id, vid);
+        const b = boards.get(id); if (b) broadcast(b, { type: "versions_changed" });
+        return sendJson(res, 200, { ok: true });
+      }
+      if (vid && restore && req.method === "POST") {
+        if (!atLeast(role, "edit")) return sendJson(res, 403, { error: "Only editors and admins can restore versions." });
+        const v = await versions.get(id, vid); if (!v) return sendJson(res, 404, { error: "That version is gone." });
+        const b = await getBoard(id); if (!b) return sendJson(res, 404, { error: "This canvas doesn't exist." });
+        // first keep what's there now, so a restore can always be undone
+        const backup = await versions.create(id, ("Before restoring \u201c" + v.name + "\u201d").slice(0, 80), snapshotOf(b.state), user.id);
+        const ops = [];
+        for (const col of COLS) {
+          const now = b.state[col] || {}, then = (v.data && v.data[col]) || {};
+          for (const docId of Object.keys(now)) if (!then[docId]) ops.push({ action: "delete", col, id: docId });
+          for (const [docId, doc] of Object.entries(then)) if (JSON.stringify(now[docId]) !== JSON.stringify(doc)) ops.push({ action: "set", col, id: docId, data: doc });
+        }
+        applyOps(b, ops, user.id ? user : { id: null });
+        broadcast(b, { type: "versions_changed" });
+        return sendJson(res, 200, { ok: true, changes: ops.length, backup });
+      }
+      return sendJson(res, 405, { error: "Not allowed." });
+    } catch (e) { return fail(res, e, "Couldn't work with versions."); }
   }
 
   const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request|\/people)?$/);

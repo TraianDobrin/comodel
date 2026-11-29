@@ -105,6 +105,15 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
   **Replace this canvas** removes tables that aren't in the import. It's one Ctrl+Z step, and everyone sees it live.
 - Converters: `public/formats.js`; schema rules shared by the browser and the server: `public/schema-code.js`.
 
+## Versions and migrations
+- **Versions** (top bar): save the canvas as a named version ("v1 MVP"): tables, columns, links and positions.
+- **Compare** any version with the current canvas or another version: a list of changes and the **migration SQL**
+  (PostgreSQL ALTER TABLE ..., in a safe order: keys dropped first, new tables before the foreign keys that use them,
+  warnings where existing rows could get in the way). Copy or download it as .sql. A rename shows as removed + added.
+- **Restore** a version: it first saves the current canvas as "Before restoring ...", then puts the version back, live
+  for everyone. Viewers can list and compare; editors can save and restore; admins (or whoever saved it) can delete.
+  Up to 50 versions per canvas. Stored in `canvas_versions` (supabase-versions.sql); locally `boards/versions.json`.
+
 ## AI assistants (MCP)
 Comodel is an MCP server at **`https://comodel.app/mcp`**, so AI assistants (Claude Code, Cursor, Claude Desktop, and
 other MCP clients) can read and change your canvases. The assistant acts as you, with your role on each canvas, and its

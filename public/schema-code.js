@@ -207,6 +207,80 @@ function checkRefs(st, tables) {
   }
 }
 
+// Migration SQL (PostgreSQL) that turns schema `a` into schema `b` (both lists of tables, as tablesOf returns),
+// plus a plain-language list of the changes. Tables and columns are matched by name, so a rename shows as
+// removed + added (the SQL says so). Constraint names follow PostgreSQL's defaults (users_pkey, posts_user_id_fkey).
+function migrationSql(a, b, labels = {}) {
+  const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", geography: "GEOGRAPHY(POINT, 4326)" }[t] || (t || "varchar").toUpperCase());
+  const A = Object.fromEntries(a.map((t) => [t.name, t])), B = Object.fromEntries(b.map((t) => [t.name, t]));
+  const changes = [];
+  const s = { dropFk: [], dropPk: [], create: [], columns: [], addPk: [], addFk: [], drop: [] };
+  const T = (n) => ident(n);
+  const fkName = (t, c) => ident(t + "_" + c + "_fkey");
+  const addFk = (t, c) => `ALTER TABLE ${T(t)} ADD CONSTRAINT ${fkName(t, c.name)} FOREIGN KEY (${ident(c.name)}) REFERENCES ${T(c.ref.table)}(${ident(c.ref.col)});`;
+  const dropFk = (t, c) => `ALTER TABLE ${T(t)} DROP CONSTRAINT ${fkName(t, c.name)};`;
+  const nn = (c) => !!(c.pk || c.notnull);
+  for (const t of b) if (!A[t.name]) {
+    changes.push({ kind: "add", text: `New table ${t.name} (${t.cols.length} column${t.cols.length === 1 ? "" : "s"})` });
+    const lines = t.cols.map((c) => "  " + ident(c.name) + " " + sqlType(c.type) + (nn(c) ? " NOT NULL" : ""));
+    const keys = t.cols.filter((c) => c.pk).map((c) => ident(c.name));
+    if (keys.length) lines.push("  PRIMARY KEY (" + keys.join(", ") + ")");
+    s.create.push("CREATE TABLE " + T(t.name) + " (\n" + lines.join(",\n") + "\n);");
+    for (const c of t.cols) if (c.ref) s.addFk.push(addFk(t.name, c));
+  }
+  for (const t of a) if (!B[t.name]) {
+    changes.push({ kind: "remove", text: `Removed table ${t.name}` });
+    s.drop.push("DROP TABLE " + T(t.name) + ";");
+  }
+  for (const tb of b) {
+    const ta = A[tb.name]; if (!ta) continue;
+    const CA = Object.fromEntries(ta.cols.map((c) => [c.name, c])), CB = Object.fromEntries(tb.cols.map((c) => [c.name, c]));
+    const ka = ta.cols.filter((c) => c.pk).map((c) => c.name), kb = tb.cols.filter((c) => c.pk).map((c) => c.name);
+    if (ka.join(",") !== kb.join(",")) {
+      changes.push({ kind: "change", text: `${tb.name}: primary key ${ka.length ? "(" + ka.join(", ") + ")" : "none"} → ${kb.length ? "(" + kb.join(", ") + ")" : "none"}` });
+      if (ka.length) s.dropPk.push(`ALTER TABLE ${T(tb.name)} DROP CONSTRAINT ${ident(tb.name + "_pkey")};`);
+      if (kb.length) s.addPk.push(`ALTER TABLE ${T(tb.name)} ADD PRIMARY KEY (${kb.map(ident).join(", ")});`);
+    }
+    for (const c of tb.cols) {
+      const o = CA[c.name];
+      if (!o) {
+        changes.push({ kind: "add", text: `${tb.name}: new column ${c.name} ${c.type}${nn(c) ? " (not null)" : ""}` });
+        s.columns.push(`ALTER TABLE ${T(tb.name)} ADD COLUMN ${ident(c.name)} ${sqlType(c.type)}${nn(c) ? " NOT NULL" : ""};` + (nn(c) ? " -- existing rows need a value: add a DEFAULT, or fill it in first" : ""));
+        if (c.ref) s.addFk.push(addFk(tb.name, c));
+        continue;
+      }
+      if (o.type !== c.type) {
+        changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${o.type} → ${c.type}` });
+        s.columns.push(`ALTER TABLE ${T(tb.name)} ALTER COLUMN ${ident(c.name)} TYPE ${sqlType(c.type)} USING ${ident(c.name)}::${sqlType(c.type)};`);
+      }
+      if (nn(o) !== nn(c) && !(c.pk && !o.pk)) { // becoming part of the key makes it NOT NULL anyway
+        changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${nn(c) ? "now required (not null)" : "can now be empty"}` });
+        s.columns.push(`ALTER TABLE ${T(tb.name)} ALTER COLUMN ${ident(c.name)} ${nn(c) ? "SET" : "DROP"} NOT NULL;`);
+      }
+      const ra = o.ref ? o.ref.table + "." + o.ref.col : "", rb = c.ref ? c.ref.table + "." + c.ref.col : "";
+      if (ra !== rb) {
+        changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${rb ? (ra ? "now points to " + rb : "new foreign key → " + rb) : "no longer points to " + ra}` });
+        if (o.ref) s.dropFk.push(dropFk(tb.name, o));
+        if (c.ref) s.addFk.push(addFk(tb.name, c));
+      }
+    }
+    for (const o of ta.cols) if (!CB[o.name]) {
+      changes.push({ kind: "remove", text: `${tb.name}: removed column ${o.name}` });
+      s.columns.push(`ALTER TABLE ${T(tb.name)} DROP COLUMN ${ident(o.name)};`);
+    }
+  }
+  if (!changes.length) return { sql: "-- No changes.\n", changes };
+  const head = [`-- Migration: "${labels.from || "before"}" → "${labels.to || "after"}" (PostgreSQL)`, "-- Review it before running it, and back up your data first."];
+  if (changes.some((c) => c.kind === "add" && /^New table/.test(c.text)) && changes.some((c) => /^Removed table/.test(c.text)))
+    head.push("-- A renamed table shows up as removed + new. If you renamed one, use  ALTER TABLE old_name RENAME TO new_name;  instead.");
+  const part = (title, list) => (list.length ? ["", "-- " + title, ...list] : []);
+  const sql = [...head,
+    ...part("Foreign keys that change", s.dropFk), ...part("Primary keys that change", s.dropPk),
+    ...part("New tables", s.create), ...part("Columns", s.columns), ...part("Primary keys", s.addPk),
+    ...part("Foreign keys", s.addFk), ...part("Removed tables", s.drop)].join("\n") + "\n";
+  return { sql, changes };
+}
+
 // A canvas as a list of tables (the shape parseCode returns), straight from the canvas, for exporting.
 function tablesOf(st) {
   return tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", cols: attrsOf(st, eid).map(([, a]) => {
@@ -215,5 +289,5 @@ function tablesOf(st) {
   }) }));
 }
 
-return { TYPES, IDENT, schemaToCode, parseCode, planCode, checkRefs, buildSql, tablesOf };
+return { TYPES, IDENT, schemaToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql };
 });

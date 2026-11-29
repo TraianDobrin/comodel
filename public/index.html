@@ -264,6 +264,21 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
 .imppreview .impwarn { color: var(--danger); }
 .impnotes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 body.readonly #importBtn { display: none !important; }
+body.guest #historyBtn { display: none !important; }
+#verDlg { box-sizing: border-box; overflow-x: hidden; max-width: min(700px, 94vw); }
+.verlist { max-height: 34vh; overflow: auto; margin-top: 4px; }
+.verrow .vtxt { display: flex; flex-direction: column; min-width: 0; }
+.verrow .vtxt b { font-weight: 600; overflow-wrap: anywhere; }
+.verrow .vtxt small { color: var(--muted); font-size: 11.5px; }
+.vercompare { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.vercmpbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.vercmpbar label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.vercmpbar select { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; max-width: 230px; }
+.versum { font-size: 12.5px; font-weight: 600; }
+.verchanges { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; max-height: 34vh; overflow: auto; }
+.verchanges .vc-add::marker { content: "+  "; color: var(--accent); font-weight: 700; }
+.verchanges .vc-remove::marker { content: "−  "; color: var(--danger); font-weight: 700; }
+.verchanges .vc-change::marker { content: "~  "; color: var(--pk); font-weight: 700; }
 /* role badge next to the canvas name */
 .rolebadge { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; align-self: center; }
 .rolebadge.view { color: var(--pk); border-color: color-mix(in srgb, var(--pk) 45%, transparent); }
@@ -343,6 +358,7 @@ body.guest #canvasesBtn { display: none; }
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
   <button class="btn" id="importBtn" title="Import tables from SQL, DBML or Comodel code">Import</button>
   <button class="btn" id="exportSql" title="Export as SQL, DBML or Comodel code">Export</button>
+  <button class="btn" id="historyBtn" title="Versions: save, compare (with migration SQL) and restore">Versions</button>
   <span id="themePick"></span>
   <span id="account"></span>
 </header>
@@ -439,6 +455,27 @@ body.guest #canvasesBtn { display: none; }
   <p class="fmtnote" id="expNote"></p>
   <pre id="sqlOut"></pre>
   <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn" id="expDownload">Download</button><button class="btn primary" id="sqlCopy">Copy</button></div>
+</dialog>
+<dialog id="verDlg" aria-labelledby="verTitle">
+  <div class="dlghead"><h3 id="verTitle">Versions</h3><button class="icon" id="verClose" aria-label="Close">&#10005;</button></div>
+  <p class="fmtnote">Save the canvas as a named version before a big change. Compare any two to see what changed, with the migration SQL (ALTER TABLE …) for your database, or go back to one.</p>
+  <form class="inviteform" id="verSave" hidden>
+    <input id="verName" maxlength="80" placeholder="Name, e.g. v1 MVP or Before auth refactor" aria-label="Version name" autocomplete="off">
+    <button class="btn primary" id="verSaveBtn" type="submit">Save version</button>
+  </form>
+  <div class="sharemsg" id="verMsg" role="status"></div>
+  <div class="sharelist verlist" id="verList"></div>
+  <section id="verCompare" class="vercompare" hidden>
+    <div class="vercmpbar">
+      <label>From <select id="verFrom" aria-label="Compare from"></select></label>
+      <label>To <select id="verTo" aria-label="Compare to"></select></label>
+    </div>
+    <div class="dlghead"><span class="versum" id="verSummary"></span>
+      <div class="fmttabs" id="verTabs" role="tablist"><button type="button" role="tab" data-t="changes">Changes</button><button type="button" role="tab" data-t="sql">Migration SQL</button></div></div>
+    <ul class="verchanges" id="verChanges"></ul>
+    <pre id="verOut" hidden></pre>
+    <div class="acts" id="verSqlActs" hidden><button class="btn" id="verDownload" type="button">Download .sql</button><button class="btn primary" id="verCopy" type="button">Copy</button></div>
+  </section>
 </dialog>
 <dialog id="impDlg" aria-labelledby="impTitle">
   <h3 id="impTitle">Import</h3>
@@ -1651,6 +1688,127 @@ body.guest #canvasesBtn { display: none; }
     else toast("Imported: " + summary + ".");
     setTimeout(fitAll, 80);
   });
+  // ---------- Versions: save named snapshots, compare them (changes + migration SQL), restore ----------
+  const versionsUrl = (rest) => "/api/boards/" + encodeURIComponent(BOARD || "main") + "/versions" + (rest || "");
+  let verList = [], verRole = "view";
+  const verCache = {}; // version id -> its tables (versions never change once saved)
+  const vAgo = (iso) => { const s = (Date.now() - new Date(iso)) / 1000; if (s < 90) return "just now"; if (s < 5400) return Math.round(s / 60) + " min ago"; if (s < 129600) return Math.round(s / 3600) + " h ago"; return new Date(iso).toLocaleDateString(); };
+  function verMsg(text, err) { const m = $("verMsg"); m.textContent = text || ""; m.className = "sharemsg" + (err ? " err" : ""); }
+  async function verFetch(url, opts) {
+    const r = await SBAuth.authFetch(url, opts);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Something went wrong. Try again.");
+    return j;
+  }
+  async function loadVersions() {
+    try {
+      const j = await verFetch(versionsUrl());
+      verList = j.versions; verRole = j.role || "view";
+    } catch (e) { return verMsg(e.message, true); }
+    const canEditV = verRole === "edit" || verRole === "admin";
+    $("verSave").hidden = !canEditV;
+    const list = $("verList"); list.textContent = "";
+    if (!verList.length) list.appendChild(el("div", "shareempty", { textContent: canEditV ? "No versions yet. Save one before a big change, so you can compare or go back." : "No versions yet." }));
+    for (const v of verList) {
+      const row = el("div", "shareitem verrow");
+      const who = el("span", "who"); const txt = el("span", "vtxt");
+      txt.append(el("b", "", { textContent: v.name }), el("small", "", { textContent: (v.by ? v.by + " · " : "") + vAgo(v.created_at) }));
+      who.appendChild(txt);
+      const cmp = el("button", "btn", { type: "button", textContent: "Compare" });
+      cmp.addEventListener("click", () => openCompare(v.id, "current"));
+      row.append(who, cmp);
+      if (canEditV) {
+        const rs = el("button", "btn", { type: "button", textContent: "Restore" });
+        rs.addEventListener("click", () => restoreVersion(v, rs));
+        row.appendChild(rs);
+      }
+      if (verRole === "admin" || v.mine) {
+        const rm = el("button", "linkbtn", { type: "button", textContent: "Delete" });
+        rm.addEventListener("click", async () => {
+          if (rm.dataset.sure !== "1") { rm.dataset.sure = "1"; rm.textContent = "Delete? Click again"; return; }
+          try { await verFetch(versionsUrl("/" + v.id), { method: "DELETE" }); verMsg("Deleted “" + v.name + "”."); loadVersions(); } catch (e) { verMsg(e.message, true); }
+        });
+        row.appendChild(rm);
+      }
+      list.appendChild(row);
+    }
+    fillCompareSelects();
+  }
+  async function restoreVersion(v, btn) {
+    if (btn.dataset.sure !== "1") { btn.dataset.sure = "1"; btn.textContent = "Restore? Click again"; btn.classList.add("primary"); return; }
+    btn.disabled = true; verMsg("Restoring…");
+    try {
+      await verFetch(versionsUrl("/" + v.id + "/restore"), { method: "POST" });
+      verMsg("Restored “" + v.name + "”. What was there before is saved as “Before restoring " + v.name + "”.");
+      $("verCompare").hidden = true;
+      await loadVersions();
+    } catch (e) { btn.disabled = false; verMsg(e.message, true); }
+  }
+  async function tablesFor(key) {
+    if (key === "current") return CS.tablesOf(state);
+    if (!verCache[key]) { const j = await verFetch(versionsUrl("/" + key)); verCache[key] = CS.tablesOf({ entities: {}, attrs: {}, links: {}, ...(j.data || {}) }); }
+    return verCache[key];
+  }
+  const labelOf = (key) => key === "current" ? "Current canvas" : ((verList.find((v) => v.id === key) || {}).name || "version");
+  function fillCompareSelects() {
+    for (const [sel, withCurrent] of [[$("verFrom"), false], [$("verTo"), true]]) {
+      const keep = sel.value;
+      sel.textContent = "";
+      if (withCurrent) sel.appendChild(el("option", "", { value: "current", textContent: "Current canvas" }));
+      for (const v of verList) sel.appendChild(el("option", "", { value: v.id, textContent: v.name + " (" + vAgo(v.created_at) + ")" }));
+      if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+    }
+  }
+  let verTab = "changes", verSql = "";
+  async function openCompare(from, to) {
+    fillCompareSelects();
+    $("verFrom").value = from; $("verTo").value = to;
+    $("verCompare").hidden = false;
+    await runCompare();
+    $("verCompare").scrollIntoView({ block: "nearest" });
+  }
+  async function runCompare() {
+    const from = $("verFrom").value, to = $("verTo").value;
+    $("verOut").textContent = "Comparing…"; $("verChanges").textContent = "";
+    try {
+      const [a, b] = await Promise.all([tablesFor(from), tablesFor(to)]);
+      const r = CS.migrationSql(a, b, { from: labelOf(from), to: labelOf(to) });
+      verSql = r.sql;
+      $("verOut").textContent = r.sql;
+      const ul = $("verChanges");
+      if (!r.changes.length) ul.appendChild(el("li", "", { textContent: "No differences." }));
+      for (const c of r.changes) ul.appendChild(el("li", "vc-" + c.kind, { textContent: c.text }));
+      $("verSummary").textContent = r.changes.length ? r.changes.length + " change" + (r.changes.length === 1 ? "" : "s") + " from “" + labelOf(from) + "” to “" + labelOf(to) + "”" : "";
+      showVerTab(verTab);
+    } catch (e) { $("verOut").textContent = ""; verMsg(e.message, true); }
+  }
+  function showVerTab(t) {
+    verTab = t;
+    document.querySelectorAll("#verTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === t)));
+    $("verChanges").hidden = t !== "changes"; $("verOut").hidden = t !== "sql"; $("verSqlActs").hidden = t !== "sql";
+  }
+  document.querySelectorAll("#verTabs button").forEach((b) => b.addEventListener("click", () => showVerTab(b.dataset.t)));
+  $("verFrom").addEventListener("change", runCompare);
+  $("verTo").addEventListener("change", runCompare);
+  $("verCopy").addEventListener("click", () => navigator.clipboard.writeText(verSql).then(() => toast("Copied"), () => toast("Select the SQL and press Ctrl+C")));
+  $("verDownload").addEventListener("click", () => {
+    const name = ("migration-" + labelOf($("verFrom").value) + "-to-" + labelOf($("verTo").value)).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([verSql], { type: "text/plain;charset=utf-8" })); a.download = name + ".sql";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $("verSave").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("verName").value.trim();
+    $("verSaveBtn").disabled = true; verMsg("Saving…");
+    try { const v = await verFetch(versionsUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }); $("verName").value = ""; verMsg("Saved “" + v.name + "”."); await loadVersions(); }
+    catch (err) { verMsg(err.message, true); }
+    $("verSaveBtn").disabled = false;
+  });
+  $("historyBtn").addEventListener("click", () => {
+    if (!SBAuth.enabled || document.body.classList.contains("guest")) { if (SBAuth.enabled) return toast("Sign in to see and save versions."); }
+    verMsg(""); $("verCompare").hidden = true; $("verDlg").showModal(); loadVersions();
+  });
+  $("verClose").addEventListener("click", () => $("verDlg").close());
   render();
 
   // ---------- which canvas: /b/<id>, or the main canvas at / ----------
@@ -1958,6 +2116,7 @@ body.guest #canvasesBtn { display: none; }
       if (msg.type === "cursor") { showCursor(msg); return; }
       if (msg.type === "focus") { setFocus(msg); return; }
       if (msg.type === "gone") { forgetPresence(msg.sid); return; }
+      if (msg.type === "versions_changed") { if ($("verDlg").open) loadVersions(); return; }
       if (msg.type === "auth_failed") { boardMissing = true; location.replace("/login?next=" + encodeURIComponent(location.pathname)); return; }
       if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed", msg.guest); return; }
       if (msg.type === "role") { applyRole(msg.role); toast("Your access changed: " + (ROLE_LABEL[msg.role] || msg.role).toLowerCase() + "."); return; }
