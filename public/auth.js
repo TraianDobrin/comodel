@@ -99,7 +99,14 @@
       swatches.forEach((s) => s.setAttribute("aria-pressed", s.style.background && COLORS[swatches.indexOf(s)] === pick ? "true" : "false"));
       msg.textContent = "";
     };
-    const open = (o) => { menu.hidden = !o; btn.setAttribute("aria-expanded", o ? "true" : "false"); if (o) { fill(); nameIn.focus(); } };
+    const open = (o) => {
+      menu.hidden = !o; btn.setAttribute("aria-expanded", o ? "true" : "false");
+      if (!o) return;
+      const r = host.getBoundingClientRect(); // open toward the side with room
+      const toRight = r.right - menu.offsetWidth < 8;
+      menu.style.left = toRight ? "0" : "auto"; menu.style.right = toRight ? "auto" : "0";
+      fill(); nameIn.focus();
+    };
     btn.addEventListener("click", () => open(menu.hidden));
     document.addEventListener("pointerdown", (e) => { if (!host.contains(e.target)) open(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { open(false); btn.focus(); } });

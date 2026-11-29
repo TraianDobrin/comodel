@@ -228,6 +228,7 @@ body.readonly .empty { display: none; }
 .shareempty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
+<script src="/theme.js"></script>
 </head>
 <body>
 
@@ -240,6 +241,7 @@ body.readonly .empty { display: none; }
   <button class="btn" id="linkMode">Link tables</button>
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
   <button class="btn" id="exportSql">SQL</button>
+  <span id="themePick"></span>
   <span id="account"></span>
 </header>
 <div class="notice" id="notice" hidden></div>
@@ -356,6 +358,12 @@ body.readonly .empty { display: none; }
   function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2200); }
   function showNotice(msg) { const n = $("notice"); n.textContent = msg; n.hidden = false; }
   const el = (tag, cls, props) => { const e = document.createElement(tag); if (cls) e.className = cls; if (props) Object.assign(e, props); return e; };
+  // Take the cursor out of whatever field you were typing in; its change is saved like on Tab or Enter.
+  function leaveField() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.matches("input, select, textarea, [contenteditable]")) a.blur();
+    document.querySelectorAll(".card.front").forEach((c) => c.classList.remove("front"));
+  }
   function attrsOf(eid) {
     return Object.entries(state.attrs).filter(([, a]) => a.entity === eid)
       .sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
@@ -734,6 +742,7 @@ body.readonly .empty { display: none; }
     handle.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target.closest("input,button") || linkModeOn || !canEdit()) return; // only left-drag moves a table; not when view-only
       e.preventDefault();
+      leaveField(); // grabbing a table finishes the edit you were in
       const start = posOf(id), sx = e.clientX, sy = e.clientY;
       localDrag = { id, x: start.x, y: start.y };
       handle.setPointerCapture(e.pointerId);
@@ -894,7 +903,7 @@ body.readonly .empty { display: none; }
     const empty = e.target === stage || e.target === sizer || e.target === canvas || e.target === world || e.target === svg || e.target === $("empty");
     if (!(e.button === 2 || e.button === 1 || (e.button === 0 && empty && !linkModeOn))) return;
     if (e.button !== 0) e.preventDefault();
-    else if (empty) e.preventDefault();
+    else if (empty) { e.preventDefault(); leaveField(); } // clicking empty space finishes the edit you were in
     const sx = e.clientX, sy = e.clientY;
     let lx = sx, ly = sy; // scroll by each step, so the canvas growing mid-pan can't make the view jump
     panMoved = false;
@@ -1275,6 +1284,8 @@ body.readonly .empty { display: none; }
     const others = sorted.length - 1;
     text.textContent = others ? others + (others === 1 ? " other here" : " others here") : "Only you here";
   }
+
+  SBTheme.mount($("themePick"));
 
   // Sign in first (redirects to /login when needed), then show the account menu and connect.
   SBAuth.ready.then(() => {

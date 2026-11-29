@@ -35,6 +35,10 @@ Each canvas has its own people, each with a role:
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
   The main canvas can't be deleted.
 
+## Themes
+The palette button in the top bar (board, Canvases, login) picks a theme: System, Light, Dark, Blueprint, Forest,
+Lavender or High contrast. It's remembered per browser (`public/theme.js` holds the colors).
+
 ## Using the board
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
 - **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.

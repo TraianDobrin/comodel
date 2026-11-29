@@ -54,8 +54,10 @@ h2 { font-family: var(--font-display); font-size: 17px; margin: 0; }
 p { margin: 0; color: var(--muted); line-height: 1.5; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
+<script src="/theme.js"></script>
 </head>
 <body>
+<div id="themePick" style="position:fixed; top:calc(12px + env(safe-area-inset-top, 0px)); right:max(12px, env(safe-area-inset-right, 0px))"></div>
 <main class="card">
   <div class="brand">Schema Board<small>Design database schemas together, live.</small></div>
   <div class="motif" aria-hidden="true"><div>profiles</div><div class="k">id uuid · pk</div><div>display_name text</div></div>
@@ -107,6 +109,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+  SBTheme.mount($("themePick"));
   const cfg = window.SB_CONFIG || {};
   if (!cfg.url || !cfg.key || !window.supabase) { $("auth").hidden = true; $("off").hidden = false; return; }
   const client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });

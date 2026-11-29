@@ -61,9 +61,10 @@ form:focus-within { border-color: var(--accent); }
 @media (max-width: 520px) { .item { flex-wrap: wrap; } .confirm { width: 100%; justify-content: flex-start; } }
 .empty { padding: 24px 16px; color: var(--muted); text-align: center; }
 </style>
+<script src="/theme.js"></script>
 </head>
 <body>
-<header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto" id="account"></span></header>
+<header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto" id="themePick"></span><span id="account"></span></header>
 <main>
   <h1>Canvases</h1>
   <p class="sub">Canvases you're on. Each has its own people and roles: open one and use <b>Share</b> (admins) to add people.</p>
@@ -150,6 +151,7 @@ form:focus-within { border-color: var(--accent); }
       location.href = "/b/" + encodeURIComponent(id);
     } catch { msg.className = "msg err"; msg.textContent = "Couldn't create the canvas. Try again in a moment."; btn.disabled = false; }
   });
+  SBTheme.mount($("themePick"));
   // wait for sign-in (redirects to /login if needed), then show the account menu and the list
   SBAuth.ready.then(() => { SBAuth.mountMenu($("account")); load(); });
 })();
