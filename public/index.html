@@ -169,20 +169,26 @@ svg.links .tag .x { fill: var(--danger); }
 .add { border: 0; background: transparent; text-align: left; padding: 6px 12px 8px; font-size: 12px; color: var(--accent); font-weight: 500; }
 .add:hover { text-decoration: underline; }
 
-/* canvas tools, bottom left (the zoom controls are bottom right) */
-.toolbar {
-  position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
-  display: flex; align-items: center; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 9px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
-}
-.toolbar .tool { border: 0; background: transparent; height: 32px; border-radius: 6px; padding: 0 12px; font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; }
-.toolbar .tool:hover { background: var(--accent-soft); color: var(--accent); }
-.toolbar .tool.primary { background: var(--accent); color: var(--surface); }
-.toolbar .tool.primary:hover { filter: brightness(1.08); color: var(--surface); }
-.toolbar .tool.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.toolbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
-body.readonly .toolbar { display: none !important; }
-@media (max-width: 560px) { .toolbar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } } /* above the zoom controls on phones */
+/* canvas tools: a small button at the bottom left that opens a panel of tools above it */
+.tools { position: fixed; left: calc(16px + env(safe-area-inset-left, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.toolstoggle { width: 42px; height: 42px; border-radius: 11px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); display: grid; place-items: center; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.12); transition: background .15s, color .15s; }
+.toolstoggle:hover { color: var(--accent); border-color: var(--accent); }
+.toolstoggle[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.toolpanel { display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 176px; background: var(--surface); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 8px 24px rgba(0,0,0,.16); transform-origin: bottom left; animation: toolsIn .14s ease-out; }
+@keyframes toolsIn { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toolpanel { animation: none; } .toolstoggle { transition: none; } }
+.toolpanel .tool { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; height: 36px; border-radius: 7px; padding: 0 10px; font-size: 13px; font-weight: 500; color: var(--ink); white-space: nowrap; text-align: left; cursor: pointer; }
+.toolpanel .tool svg { flex: none; color: var(--muted); }
+.toolpanel .tool:hover { background: var(--accent-soft); color: var(--accent); }
+.toolpanel .tool:hover svg { color: var(--accent); }
+.toolpanel .tool.primary { color: var(--accent); }
+.toolpanel .tool.primary svg { color: var(--accent); }
+.toolpanel .tool.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.toolpanel .tool.on svg { color: var(--accent); }
+.toolpanel .sep { height: 1px; background: var(--line); margin: 3px 4px; }
+.toolpanel .tool:focus-visible, .toolstoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.readonly .tools { display: none !important; }
+@media (max-width: 560px) { .tools { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } } /* above the zoom controls on phones */
 .zoombar {
   position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 5;
   display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line);
@@ -269,7 +275,7 @@ body.readonly .empty { display: none; }
     <svg class="links" id="links"></svg>
     <div class="empty" id="empty" hidden>
       <h2>No tables yet</h2>
-      Press <b>+ Table</b> to add one. Add columns inside it, then use <b>Link tables</b> to connect two of them.
+      Open the tools at the bottom left and choose <b>Add table</b>. Add columns inside it, then use <b>Link tables</b> to connect two of them.
       Anyone with this page open sees changes as they happen.
     </div>
   </div>
@@ -288,11 +294,15 @@ body.readonly .empty { display: none; }
   <div class="codemsg" id="codeMsg" role="status"></div>
 </aside>
 </div>
-<div class="toolbar" role="toolbar" aria-label="Canvas tools">
-  <button class="tool primary" id="addEntity" title="Add a table">+ Table</button>
-  <button class="tool" id="linkMode" title="Connect two tables">Link tables</button>
-  <span class="sep"></span>
-  <button class="tool" id="tidyBtn" title="Rearrange the tables so lines cross as little as possible">Tidy up</button>
+<!-- Canvas tools: one small button that opens a panel (bottom left; zoom is bottom right) -->
+<div class="tools" id="tools">
+  <div class="toolpanel" id="toolPanel" role="toolbar" aria-label="Canvas tools" hidden>
+    <button class="tool primary" id="addEntity" title="Add a table"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg><span>Add table</span></button>
+    <button class="tool" id="linkMode" title="Connect two tables"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="7" height="6" rx="1.5"/><rect x="15" y="9" width="7" height="6" rx="1.5"/><path d="M9 12h6"/></svg><span id="linkLabel">Link tables</span></button>
+    <span class="sep"></span>
+    <button class="tool" id="tidyBtn" title="Rearrange the tables so lines cross as little as possible"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="3" y="15" width="6" height="5" rx="1"/><rect x="15" y="9.5" width="6" height="5" rx="1"/><path d="M9 6.5h3v11H9M12 12h3"/></svg><span>Tidy up</span></button>
+  </div>
+  <button class="toolstoggle" id="toolsToggle" aria-expanded="false" aria-controls="toolPanel" title="Canvas tools"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></button>
 </div>
 <div class="zoombar" role="group" aria-label="Zoom">
   <button id="zoomOut" title="Zoom out (Ctrl + scroll)" aria-label="Zoom out">−</button>
@@ -394,12 +404,19 @@ body.readonly .empty { display: none; }
     const s = redoStack.pop(); if (!s) return toast("Nothing to redo.");
     replay(s.fwd); undoStack.push(s); toast("Redone.");
   }
+  // remember whether you've typed in the field you're in (cleared when you leave it)
+  document.addEventListener("input", (e) => { if (e.target.dataset) e.target.dataset.typed = "1"; });
+  document.addEventListener("focusout", (e) => { if (e.target.dataset) delete e.target.dataset.typed; });
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k !== "z" && k !== "y") return;
     const a = document.activeElement;
-    if (a && a.matches("input, textarea, select, [contenteditable]")) return; // typing: keep the normal text undo
+    if (a && a.matches("input, textarea, select, [contenteditable]")) {
+      // typing: keep the normal text undo, unless nothing was typed in this field yet (e.g. right after "Add table")
+      if (a.matches("textarea, [contenteditable]") || a.dataset.typed) return;
+      a.blur();
+    }
     if (!canEdit()) return;
     e.preventDefault();
     if (k === "y" || (k === "z" && e.shiftKey)) redo(); else undo();
@@ -804,7 +821,7 @@ body.readonly .empty { display: none; }
   function setLinkMode(on) {
     linkModeOn = on; if (!on) linkFrom = null;
     $("linkMode").classList.toggle("on", on);
-    $("linkMode").textContent = on ? (linkFrom ? "Now pick the second table" : "Pick the first table") : "Link tables";
+    $("linkLabel").textContent = on ? (linkFrom ? "Now pick the second table" : "Pick the first table") : "Link tables";
     render();
   }
   function startLink(id) { linkFrom = id; setLinkMode(true); }
@@ -1292,6 +1309,21 @@ body.readonly .empty { display: none; }
 
   // ---------- wiring ----------
   $("addEntity").addEventListener("click", addEntity);
+
+  // ---------- canvas tools widget (bottom left): one button opens/closes the tool panel ----------
+  function setToolsOpen(open, remember) {
+    $("toolPanel").hidden = !open;
+    $("toolsToggle").setAttribute("aria-expanded", open ? "true" : "false");
+    $("toolsToggle").title = open ? "Hide tools" : "Show tools";
+    $("toolsToggle").setAttribute("aria-label", open ? "Hide canvas tools" : "Show canvas tools");
+    if (remember) { try { localStorage.setItem("schemaboard.tools", open ? "1" : "0"); } catch (e) {} }
+  }
+  $("toolsToggle").addEventListener("click", () => setToolsOpen($("toolPanel").hidden, true));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("toolPanel").hidden && $("tools").contains(document.activeElement)) { setToolsOpen(false, true); $("toolsToggle").focus(); }
+  });
+  let toolsPref = null; try { toolsPref = localStorage.getItem("schemaboard.tools"); } catch (e) {}
+  setToolsOpen(toolsPref !== "0", false); // open the first time, so new people find "Add table"
   $("linkMode").addEventListener("click", () => setLinkMode(!linkModeOn));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && linkModeOn) setLinkMode(false); });
   $("exportSql").addEventListener("click", () => { $("sqlOut").textContent = buildSql(); $("sqlDlg").showModal(); });
