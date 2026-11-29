@@ -1290,12 +1290,13 @@ body.readonly .empty { display: none; }
 
   SBTheme.mount($("themePick"));
 
-  // Sign in first (redirects to /login when needed), then show the account menu and connect.
+  // Connect as soon as we know you're signed in (redirects to /login when needed); the account menu
+  // appears when your profile arrives.
+  SBAuth.signedIn.then(() => connect());
   SBAuth.ready.then(() => {
     SBAuth.mountMenu($("account"), {
       onProfileChange: async () => { const token = await SBAuth.token(); if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "profile", token })); },
     });
-    connect();
   });
 })();
 </script>

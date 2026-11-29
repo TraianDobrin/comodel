@@ -153,12 +153,13 @@ form:focus-within { border-color: var(--accent); }
     } catch { msg.className = "msg err"; msg.textContent = "Couldn't create the canvas. Try again in a moment."; btn.disabled = false; }
   });
   SBTheme.mount($("themePick"));
-  // wait for sign-in (redirects to /login if needed), then show the account menu and the list
-  SBAuth.ready.then(() => {
-    SBAuth.mountMenu($("account")); load();
-    // site admins get a Stats link
+  // As soon as we know you're signed in (redirects to /login if not), load the list and the Stats check
+  // at the same time; the account menu appears when your profile arrives.
+  SBAuth.signedIn.then(() => {
+    load();
     SBAuth.authFetch("/api/me").then((r) => r.json()).then((me) => { if (me && me.siteAdmin) $("statsLink").hidden = false; }).catch(() => {});
   });
+  SBAuth.ready.then(() => SBAuth.mountMenu($("account")));
 })();
 </script>
 </body>

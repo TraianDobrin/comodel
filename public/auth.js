@@ -15,6 +15,7 @@
   window.SBAuth = api;
 
   if (!enabled) {
+    api.signedIn = Promise.resolve(null);
     api.ready = Promise.resolve({ session: null, profile: null });
     api.token = async () => null;
     api.authFetch = (url, o) => fetch(url, o);
@@ -39,11 +40,14 @@
     api.profile = Object.assign({ id: session.user.id, display_name: (session.user.email || "").split("@")[0], color: "#0d7480", avatar_url: null }, data || {}, { email: session.user.email });
     return api.profile;
   }
-  api.ready = (async () => {
+  // signedIn: resolves as soon as we know you're signed in (data can start loading right away);
+  // ready: also has your profile (for the account menu).
+  api.signedIn = (async () => {
     const { data } = await client.auth.getSession();
     if (!data.session) { toLogin(); return new Promise(() => {}); } // stop the page here while it redirects
-    return { session: data.session, profile: await loadProfile(data.session) };
+    return data.session;
   })();
+  api.ready = api.signedIn.then(async (session) => ({ session, profile: await loadProfile(session) }));
   client.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") toLogin(); });
   api.signOut = async () => { await client.auth.signOut(); toLogin(); };
 

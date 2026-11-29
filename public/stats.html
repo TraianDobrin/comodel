@@ -226,7 +226,8 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
   $("refresh").addEventListener("click", load);
   let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => data && chart(data.daily), 120); });
   SBTheme.mount($("themePick"));
-  SBAuth.ready.then(() => { SBAuth.mountMenu($("account")); load(); });
+  SBAuth.signedIn.then(load);
+  SBAuth.ready.then(() => SBAuth.mountMenu($("account")));
 })();
 </script>
 </body>

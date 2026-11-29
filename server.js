@@ -193,20 +193,81 @@ for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => {
 // ---- sign-in check (Supabase Auth) ----
 // A sign-in token is checked by asking Supabase Auth who it belongs to (Supabase's recommended check).
 const tokenCache = new Map(); // token -> { user, until }
+// Supabase signs sign-in tokens with a key pair; its public keys (JWKS) let us check a token's signature here,
+// without a round trip to Supabase. Tokens we can't check that way (or unknown keys) are checked with Supabase.
+let jwks = { keys: [], at: 0 };
+async function jwksKeys(force) {
+  if (!force && jwks.keys.length && Date.now() - jwks.at < 10 * 60000) return jwks.keys;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`);
+    if (r.ok) {
+      const j = await r.json();
+      const keys = (j.keys || []).filter((k) => k.kid && (k.kty === "EC" || k.kty === "RSA")).map((k) => ({ kid: k.kid, key: crypto.createPublicKey({ key: k, format: "jwk" }) }));
+      jwks = { keys, at: Date.now() };
+    }
+  } catch (e) { console.error("Couldn't load Supabase signing keys:", e.message); }
+  return jwks.keys;
+}
+const b64json = (s) => JSON.parse(Buffer.from(s, "base64url").toString("utf8"));
+// Returns { id, email } for a valid token, null for an invalid one, undefined when it can't be checked here.
+async function verifyLocally(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3) return undefined;
+  let head, body;
+  try { head = b64json(parts[0]); body = b64json(parts[1]); } catch { return null; }
+  if (head.alg !== "ES256" && head.alg !== "RS256") return undefined; // e.g. older shared-secret tokens
+  let k = (await jwksKeys()).find((x) => x.kid === head.kid);
+  if (!k) k = (await jwksKeys(true)).find((x) => x.kid === head.kid); // keys may have been rotated
+  if (!k) return undefined;
+  const signed = Buffer.from(parts[0] + "." + parts[1]), sig = Buffer.from(parts[2], "base64url");
+  const ok = head.alg === "ES256"
+    ? crypto.verify("sha256", signed, { key: k.key, dsaEncoding: "ieee-p1363" }, sig)
+    : crypto.verify("sha256", signed, k.key, sig);
+  if (!ok) return null;
+  const now = Date.now() / 1000;
+  if (!body.sub || !body.exp || body.exp < now) return null;          // expired
+  if (body.iss && body.iss !== SUPABASE_URL + "/auth/v1") return null; // from another project
+  if (body.role !== "authenticated") return null;                       // not a signed-in person
+  return { id: body.sub, email: body.email };
+}
+// Profiles change rarely: keep each for a minute (an explicit "profile changed" refreshes it).
+const profileTtl = new Map(); // user id -> { profile, until }
+async function profileFor(uid, token, fresh) {
+  const hit = profileTtl.get(uid);
+  if (!fresh && hit && hit.until > Date.now()) return hit.profile;
+  let profile = null;
+  try {
+    if (supabase) profile = (await supabase("GET", `profiles?id=eq.${encodeURIComponent(uid)}&select=display_name,color,avatar_url`))[0] || null;
+    else {
+      const pr = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}&select=display_name,color,avatar_url`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + token } });
+      if (pr.ok) profile = (await pr.json())[0] || null;
+    }
+  } catch {}
+  if (profileTtl.size > 5000) profileTtl.clear();
+  profileTtl.set(uid, { profile, until: Date.now() + 60000 });
+  return profile;
+}
+// Email invites: look for new ones at most every few minutes per person (and whenever asked to refresh).
+const invitesChecked = new Map(); // user id -> time
+async function claimInvitesSometimes(u, fresh) {
+  if (!fresh && Date.now() - (invitesChecked.get(u.id) || 0) < 3 * 60000) return;
+  invitesChecked.set(u.id, Date.now());
+  try { await claimInvites(u); } catch (e) { invitesChecked.delete(u.id); console.error("Couldn't apply invites:", e.message); }
+}
 async function verifyToken(token, fresh = false) {
   if (!token || typeof token !== "string" || token.length > 8192) return null;
   const hit = tokenCache.get(token);
   if (!fresh && hit && hit.until > Date.now()) return hit.user;
-  const h = { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + token };
-  const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: h });
-  if (!r.ok) return null;
-  const u = await r.json();
-  if (!u || !u.id) return null;
-  let profile = null;
-  try {
-    const pr = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(u.id)}&select=display_name,color,avatar_url`, { headers: h });
-    if (pr.ok) profile = (await pr.json())[0] || null;
-  } catch {}
+  let u = await verifyLocally(token).catch(() => undefined);
+  if (u === null) return null;
+  if (u === undefined) { // can't check it here: ask Supabase Auth
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + token } });
+    if (!r.ok) return null;
+    u = await r.json();
+    if (!u || !u.id) return null;
+  }
+  const email = String(u.email || "").toLowerCase();
+  const [profile] = await Promise.all([profileFor(u.id, token, fresh), claimInvitesSometimes({ id: u.id, email }, fresh)]);
   const user = {
     id: u.id,
     email: String(u.email || "").toLowerCase(), // server-only: used to match invites, never sent to other people
@@ -215,7 +276,6 @@ async function verifyToken(token, fresh = false) {
     avatar: (profile && /^https:\/\//.test(profile.avatar_url || "") && profile.avatar_url) || null,
   };
   profileCache.set(user.id, { name: user.name, color: user.color });
-  if (!hit || fresh) { try { await claimInvites(user); } catch (e) { console.error("Couldn't apply invites:", e.message); } }
   if (tokenCache.size > 2000) tokenCache.clear();
   tokenCache.set(token, { user, until: Date.now() + 60000 });
   return user;
@@ -377,6 +437,22 @@ const server = http.createServer(async (req, res) => {
     const user = await requireUser(req, res); if (!user) return;
     try {
       if (!AUTH) return sendJson(res, 200, (await store.list()).map((b) => ({ ...b, role: "admin" })));
+      if (supaAccess) {
+        // Two requests at once: your memberships with each canvas's name, and canvases you created (older versions
+        // recorded an owner but no member list).
+        const [mine, owned] = await Promise.all([
+          supabase("GET", `canvas_members?user_id=eq.${user.id}&select=role,board:boards(id,updated_at,name:data->>name)`),
+          supabase("GET", `boards?data->>owner=eq.${user.id}&select=id,updated_at,name:data->>name`),
+        ]);
+        const rows = new Map(mine.filter((m) => m.board).map((m) => [m.board.id, { ...m.board, role: m.role }]));
+        const orphans = owned.filter((b) => !rows.has(b.id));
+        if (orphans.length) {
+          const withMembers = new Set((await supabase("GET", `canvas_members?canvas_id=in.${encodeURIComponent(inList(orphans.map((b) => b.id)))}&select=canvas_id`)).map((r) => r.canvas_id));
+          for (const b of orphans) if (!withMembers.has(b.id)) { await access.setMember(b.id, user.id, "admin"); rows.set(b.id, { ...b, role: "admin" }); }
+        }
+        const list = [...rows.values()].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+        return sendJson(res, 200, list.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, main: b.id === MAIN_ID, role: b.role })));
+      }
       const mine = await access.memberships(user.id);
       const roles = Object.fromEntries(mine.map((m) => [m.canvas, m.role]));
       // canvases from older versions that this person created but nobody is a member of yet
