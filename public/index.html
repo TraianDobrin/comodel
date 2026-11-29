@@ -184,14 +184,57 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--s
 dialog h3 { font-family: var(--font-display); margin: 0 0 10px; }
 dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--bg); padding: 12px; border-radius: 6px; max-height: 50vh; overflow: auto; white-space: pre; }
 dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+/* role badge next to the canvas name */
+.rolebadge { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; align-self: center; }
+.rolebadge.view { color: var(--pk); border-color: color-mix(in srgb, var(--pk) 45%, transparent); }
+/* view-only: editing controls are hidden and the tables can't be changed */
+body.readonly #addEntity, body.readonly #linkMode, body.readonly #codeApply,
+body.readonly .card .add, body.readonly .card .icon, body.readonly .keyedit-btn, body.readonly .row .icon { display: none !important; }
+body.readonly .card input, body.readonly .card select, body.readonly .card .pk, body.readonly .card .fk { pointer-events: none; }
+body.readonly .card .head { cursor: default; }
+body.readonly .empty { display: none; }
+/* no-access screen */
+.gate { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.gatecard { width: min(440px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px; box-shadow: 0 14px 40px rgba(0,0,0,.14); display: flex; flex-direction: column; gap: 12px; }
+.gatecard h2 { font-family: var(--font-display); font-size: 19px; margin: 0; text-wrap: balance; }
+.gatecard p { margin: 0; color: var(--muted); line-height: 1.5; }
+.gateacts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.gatemsg { font-size: 13px; color: var(--accent); min-height: 1.2em; }
+/* share dialog */
+#shareDlg { max-width: min(560px, 94vw); padding: 18px 20px; }
+#shareDlg::backdrop { background: rgba(0,0,0,.35); }
+.sharehead { display: flex; align-items: center; justify-content: space-between; }
+.sharehead h3 { margin: 0; }
+.sharenote, .sharehelp { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 6px 0 10px; }
+.sharehelp { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sharelink { display: flex; gap: 8px; align-items: center; background: var(--bg); border-radius: 8px; padding: 6px 6px 6px 10px; }
+.sharelink code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#shareDlg section { margin-top: 14px; }
+#shareDlg h4 { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.sharelist { display: flex; flex-direction: column; }
+.shareitem { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.shareitem:first-child { border-top: 0; }
+.shareitem .who { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.shareitem .who small { color: var(--muted); }
+.shareitem .av { width: 24px; height: 24px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 600; flex: none; }
+.shareitem select, .inviteform select, .inviteform input { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.shareitem .btn, .inviteform .btn { padding: 5px 10px; font-size: 12.5px; }
+.shareitem .linkbtn { border: 0; background: transparent; color: var(--danger); font-size: 12.5px; cursor: pointer; padding: 4px 6px; border-radius: 5px; }
+.shareitem .linkbtn:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.inviteform { display: flex; gap: 6px; flex-wrap: wrap; }
+.inviteform input { flex: 1; min-width: 180px; }
+.sharemsg { font-size: 12.5px; min-height: 1.2em; margin-top: 8px; color: var(--accent); }
+.sharemsg.err { color: var(--danger); }
+.shareempty { font-size: 12.5px; color: var(--muted); padding: 4px 0; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
 </head>
 <body>
 
 <header class="bar">
-  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Schema Board</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small></div>
+  <div class="brand"><a class="brandlink" href="/boards" title="All canvases">Schema Board</a><span class="slash">/</span><input id="boardName" class="boardname" value="" placeholder="Canvas name" maxlength="80" aria-label="Canvas name" spellcheck="false"><small id="status">connecting…</small><span class="rolebadge" id="roleBadge" hidden></span></div>
   <a class="btn" id="canvasesBtn" href="/boards">Canvases</a>
+  <button class="btn" id="shareBtn" hidden>Share</button>
   <span class="people" id="people" hidden><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></span>
   <button class="btn primary" id="addEntity">+ Table</button>
   <button class="btn" id="linkMode">Link tables</button>
@@ -235,6 +278,36 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   <button id="zoomFit" title="Fit the whole schema on screen">Fit</button>
 </div>
 <div class="toast" id="toast"></div>
+<!-- Shown instead of the board to people who aren't members of this canvas -->
+<div class="gate" id="gate" hidden>
+  <div class="gatecard" role="dialog" aria-labelledby="gateTitle">
+    <h2 id="gateTitle">You don't have access to this canvas</h2>
+    <p id="gateText">Ask one of its admins to add you, or send a request and they can approve it.</p>
+    <div class="gateacts">
+      <a class="btn" href="/boards">Your canvases</a>
+      <button class="btn primary" id="gateRequest">Request access</button>
+    </div>
+    <div class="gatemsg" id="gateMsg" role="status"></div>
+  </div>
+</div>
+<dialog id="shareDlg" aria-labelledby="shareTitle">
+  <div class="sharehead"><h3 id="shareTitle">Share this canvas</h3><button class="icon" id="shareClose" aria-label="Close">&#10005;</button></div>
+  <p class="sharenote">Only the people below can open this canvas. Anyone else who has the link sees "no access" and can ask to join.</p>
+  <div class="sharelink"><code id="shareUrl"></code><button class="btn" id="shareCopy">Copy link</button></div>
+  <section id="reqSection" hidden><h4>Asking for access</h4><div class="sharelist" id="reqList"></div></section>
+  <section><h4>People</h4><div class="sharelist" id="memberList"></div></section>
+  <section>
+    <h4>Invite by email</h4>
+    <form class="inviteform" id="inviteForm">
+      <input id="inviteEmail" type="email" placeholder="name@example.com" required aria-label="Email to invite">
+      <select id="inviteRole" aria-label="Role"><option value="view">Can view</option><option value="edit" selected>Can edit</option><option value="admin">Admin</option></select>
+      <button class="btn primary" type="submit">Invite</button>
+    </form>
+    <div class="sharelist" id="inviteList"></div>
+  </section>
+  <div class="sharemsg" id="shareMsg" role="status"></div>
+  <p class="sharehelp"><b>Can view</b>: sees the canvas live, can't change it. <b>Can edit</b>: changes tables, columns and links. <b>Admin</b>: also renames, shares and deletes the canvas.</p>
+</dialog>
 <dialog id="sqlDlg">
   <h3>SQL</h3>
   <pre id="sqlOut"></pre>
@@ -269,10 +342,14 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
     if (ws && ws.readyState === 1) { ws.send(JSON.stringify(msg)); return true; }
     toast("Not connected. Reconnecting…"); return false;
   }
+  // Your role on this canvas: view, edit or admin (the server enforces it; this keeps the screen honest).
+  let myRole = "admin";
+  const canEdit = () => myRole === "edit" || myRole === "admin";
+  const viewOnly = () => { if (canEdit()) return false; toast("You can only view this canvas."); return true; };
   // Apply locally right away (so the UI feels instant), then the server's echo confirms it for everyone.
-  function put(col, id, data) { if (wsSend({ type: "op", action: "set", col, id, data })) { state[col][id] = data; render(); } }
-  function patch(col, id, data) { if (wsSend({ type: "op", action: "patch", col, id, data }) && state[col][id]) { state[col][id] = Object.assign({}, state[col][id], data); render(); } }
-  function del(col, id) { if (wsSend({ type: "op", action: "delete", col, id })) { delete state[col][id]; render(); } }
+  function put(col, id, data) { if (viewOnly()) return; if (wsSend({ type: "op", action: "set", col, id, data })) { state[col][id] = data; render(); } }
+  function patch(col, id, data) { if (viewOnly()) return; if (wsSend({ type: "op", action: "patch", col, id, data }) && state[col][id]) { state[col][id] = Object.assign({}, state[col][id], data); render(); } }
+  function del(col, id) { if (viewOnly()) return; if (wsSend({ type: "op", action: "delete", col, id })) { delete state[col][id]; render(); } }
 
   // ---------- helpers ----------
   let toastT;
@@ -655,7 +732,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   let lastSent = 0;
   function enableDrag(root, handle, id) {
     handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.target.closest("input,button") || linkModeOn) return; // only left-drag moves a table
+      if (e.button !== 0 || e.target.closest("input,button") || linkModeOn || !canEdit()) return; // only left-drag moves a table; not when view-only
       e.preventDefault();
       const start = posOf(id), sx = e.clientX, sy = e.clientY;
       localDrag = { id, x: start.x, y: start.y };
@@ -891,6 +968,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   // Turn the parsed code into the smallest set of board changes. Tables and columns are matched by name,
   // so positions are kept; a table renamed in the code counts as removed + added.
   function applyCode() {
+    if (!canEdit()) return codeMessage("You can only view this canvas, so the code can't be applied.", "err");
     let tables;
     try { tables = parseCode($("codeText").value); }
     catch (e) { return codeMessage(e.message, "err"); }
@@ -995,8 +1073,122 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
   }
   $("boardName").addEventListener("change", () => {
     const name = $("boardName").value.trim();
-    if (!name) return;
+    if (!name || myRole !== "admin") return;
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "rename", name }));
+  });
+
+  // ---------- roles: what this screen lets you do ----------
+  const ROLE_LABEL = { view: "View only", edit: "Editor", admin: "Admin" };
+  function applyRole(role) {
+    myRole = role || "view";
+    document.body.classList.toggle("readonly", !canEdit());
+    $("boardName").readOnly = myRole !== "admin";
+    $("boardName").title = myRole === "admin" ? "Rename this canvas" : "Only admins can rename this canvas";
+    $("codeText").readOnly = !canEdit();
+    $("shareBtn").hidden = !(SBAuth.enabled && myRole === "admin");
+    const badge = $("roleBadge");
+    badge.hidden = !SBAuth.enabled;
+    badge.textContent = ROLE_LABEL[myRole] || myRole;
+    badge.className = "rolebadge " + myRole;
+    if (!canEdit()) { setLinkMode(false); closeKeyEditors(); }
+    render();
+  }
+
+  // ---------- no access ----------
+  function showGate(requested, removed) {
+    $("gate").hidden = false;
+    $("people").hidden = true;
+    $("status").textContent = "no access";
+    if (removed) $("gateText").textContent = "An admin removed your access to this canvas. You can ask to join again.";
+    setRequested(requested);
+  }
+  function setRequested(done) {
+    $("gateRequest").disabled = !!done;
+    $("gateRequest").textContent = done ? "Request sent" : "Request access";
+    $("gateMsg").textContent = done ? "An admin of this canvas will see your request. Reload this page once they approve it." : "";
+  }
+  $("gateRequest").addEventListener("click", async () => {
+    $("gateRequest").disabled = true;
+    try {
+      const r = await SBAuth.authFetch("/api/boards/" + encodeURIComponent(BOARD || "main") + "/request", { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (j.role) return location.reload(); // already approved
+      if (!r.ok) throw new Error(j.error);
+      setRequested(true);
+    } catch (e) { $("gateRequest").disabled = false; $("gateMsg").textContent = (e && e.message) || "Couldn't send the request. Try again."; }
+  });
+
+  // ---------- share (admins) ----------
+  const accessUrl = () => "/api/boards/" + encodeURIComponent(BOARD || "main") + "/access";
+  const roleSelect = (value, id) => {
+    const s = el("select", "", { id });
+    s.setAttribute("aria-label", "Role");
+    for (const [v, t] of [["view", "Can view"], ["edit", "Can edit"], ["admin", "Admin"]]) s.appendChild(el("option", "", { value: v, textContent: t }));
+    s.value = value; return s;
+  };
+  const avatar = (p) => { const a = el("span", "av", { textContent: String(p.name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() }); a.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480"; return a; };
+  function shareMsg(text, err) { const m = $("shareMsg"); m.textContent = text || ""; m.className = "sharemsg" + (err ? " err" : ""); }
+  async function shareAction(body, doneText) {
+    shareMsg("Saving…");
+    try {
+      const r = await SBAuth.authFetch(accessUrl(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Couldn't save that change.");
+      shareMsg(doneText);
+    } catch (e) { shareMsg(e.message, true); }
+    await loadShare(true);
+  }
+  async function loadShare(keepMsg) {
+    if (!keepMsg) shareMsg("");
+    let data;
+    try { const r = await SBAuth.authFetch(accessUrl()); data = await r.json(); if (!r.ok) throw new Error(data.error); }
+    catch (e) { return shareMsg((e && e.message) || "Couldn't load who has access.", true); }
+    // requests
+    const reqList = $("reqList"); reqList.textContent = "";
+    $("reqSection").hidden = !data.requests.length;
+    for (const q of data.requests) {
+      const row = el("div", "shareitem");
+      const who = el("span", "who"); who.append(avatar(q), el("span", "", { textContent: q.name }));
+      const sel = roleSelect("edit", "req-" + q.id);
+      const ok = el("button", "btn primary", { textContent: "Approve", type: "button" });
+      const no = el("button", "linkbtn", { textContent: "Deny", type: "button" });
+      ok.addEventListener("click", () => shareAction({ action: "approve", userId: q.id, role: sel.value }, q.name + " can now open this canvas."));
+      no.addEventListener("click", () => shareAction({ action: "deny", userId: q.id }, "Request denied."));
+      row.append(who, sel, ok, no); reqList.appendChild(row);
+    }
+    // members
+    const list = $("memberList"); list.textContent = "";
+    for (const m of data.members) {
+      const row = el("div", "shareitem");
+      const who = el("span", "who"); who.append(avatar(m), el("span", "", { textContent: m.name }));
+      if (m.id === data.you) who.appendChild(el("small", "", { textContent: "(you)" }));
+      const sel = roleSelect(m.role, "mem-" + m.id);
+      sel.addEventListener("change", () => shareAction({ action: "set", userId: m.id, role: sel.value }, m.name + " is now: " + sel.options[sel.selectedIndex].text.toLowerCase() + "."));
+      const rm = el("button", "linkbtn", { textContent: m.id === data.you ? "Leave" : "Remove", type: "button" });
+      rm.addEventListener("click", () => shareAction({ action: "remove", userId: m.id }, m.name + " was removed."));
+      row.append(who, sel, rm); list.appendChild(row);
+    }
+    // pending invites
+    const inv = $("inviteList"); inv.textContent = "";
+    for (const i of data.invites) {
+      const row = el("div", "shareitem");
+      const who = el("span", "who"); who.append(el("span", "", { textContent: i.email }), el("small", "", { textContent: "invited · " + (ROLE_LABEL[i.role] || i.role).toLowerCase() }));
+      const rm = el("button", "linkbtn", { textContent: "Cancel invite", type: "button" });
+      rm.addEventListener("click", () => shareAction({ action: "uninvite", email: i.email }, "Invite cancelled."));
+      row.append(who, rm); inv.appendChild(row);
+    }
+    if (!data.invites.length) inv.appendChild(el("div", "shareempty", { textContent: "Invited people join as soon as they sign in with that email (or create an account with it)." }));
+  }
+  $("shareBtn").addEventListener("click", () => { $("shareUrl").textContent = location.origin + (BOARD ? "/b/" + BOARD : "/"); $("shareDlg").showModal(); loadShare(); });
+  $("shareClose").addEventListener("click", () => $("shareDlg").close());
+  $("shareCopy").addEventListener("click", () => {
+    const t = $("shareUrl").textContent;
+    navigator.clipboard.writeText(t).then(() => shareMsg("Link copied."), () => { const r = document.createRange(); r.selectNodeContents($("shareUrl")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); shareMsg("Press Ctrl+C to copy."); });
+  });
+  $("inviteForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const email = $("inviteEmail").value.trim();
+    shareAction({ action: "invite", email, role: $("inviteRole").value }, "Invited " + email + ".").then(() => { $("inviteEmail").value = ""; });
   });
   $("boardName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("boardName").blur(); });
 
@@ -1013,6 +1205,9 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === "auth_failed") { boardMissing = true; location.replace("/login?next=" + encodeURIComponent(location.pathname)); return; }
+      if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed"); return; }
+      if (msg.type === "role") { applyRole(msg.role); toast("Your access changed: " + (ROLE_LABEL[msg.role] || msg.role).toLowerCase() + "."); return; }
+      if (msg.type === "access_changed") { if ($("shareDlg").open) loadShare(true); else if (myRole === "admin") toast("Someone asked for access. Open Share to approve."); return; }
       if (msg.type === "missing") {
         boardMissing = true;
         $("status").textContent = "not found";
@@ -1030,6 +1225,7 @@ dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 1
       if (msg.type === "board" && msg.board) { showBoardName(msg.board.name); return; }
       if (msg.type === "init") {
         if (msg.board) showBoardName(msg.board.name);
+        applyRole(msg.role || "admin");
         state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {};
         render();
         if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema

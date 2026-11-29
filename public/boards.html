@@ -50,6 +50,7 @@ form:focus-within { border-color: var(--accent); }
 .item .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .item .link { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
 .item .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.item .tag.role-admin { color: var(--accent); border-color: var(--accent); }
 .del { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .del:hover { color: var(--danger); border-color: var(--danger); }
 /* inline confirmation that replaces the row's buttons */
@@ -65,7 +66,7 @@ form:focus-within { border-color: var(--accent); }
 <header class="bar"><a class="brand" href="/">Schema Board</a><span style="margin-left:auto" id="account"></span></header>
 <main>
   <h1>Canvases</h1>
-  <p class="sub">Each canvas is a separate schema with its own link. Share a canvas's link with the people who should work on it.</p>
+  <p class="sub">Canvases you're on. Each has its own people and roles: open one and use <b>Share</b> (admins) to add people.</p>
   <form id="newForm">
     <input id="newName" maxlength="80" placeholder="Name for a new canvas, e.g. Billing service" autocomplete="off" aria-label="New canvas name">
     <button class="btn" id="newBtn" type="submit">New canvas</button>
@@ -95,7 +96,9 @@ form:focus-within { border-color: var(--accent); }
     const open = mk("a", "open"); open.href = "/b/" + encodeURIComponent(b.id);
     open.append(mk("span", "name", b.name), mk("span", "when", b.updated_at ? "edited " + ago(b.updated_at) : ""), mk("span", "link", b.main ? location.origin + "/" : linkFor(b.id)));
     item.appendChild(open);
+    if (b.role && SBAuth.enabled) { const r = mk("span", "tag role-" + b.role, { view: "View only", edit: "Editor", admin: "Admin" }[b.role] || b.role); item.appendChild(r); }
     if (b.main) { const t = mk("span", "tag", "Main"); t.title = "The main canvas opens at the site's address and can't be deleted."; item.appendChild(t); return item; }
+    if (b.role && b.role !== "admin") return item; // only admins can delete
     const del = mk("button", "del", "Delete"); del.type = "button"; del.setAttribute("aria-label", "Delete " + b.name);
     del.addEventListener("click", () => askDelete(item, b, del));
     item.appendChild(del);
@@ -132,7 +135,7 @@ form:focus-within { border-color: var(--accent); }
       if (!r.ok) throw new Error();
       const boards = await r.json();
       list.textContent = "";
-      if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "No canvases yet. Name one above to create it." })); return; }
+      if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "You're not on any canvas yet. Create one above, or open a link someone shared and ask for access." })); return; }
       for (const b of boards) list.appendChild(row(b));
     } catch { list.innerHTML = '<div class="empty">Couldn\'t load the canvases. Refresh to try again.</div>'; }
   }

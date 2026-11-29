@@ -4,8 +4,23 @@ Design a database schema together in real time (tables, columns, PK/FK, links), 
 
 ## Accounts
 - Sign in with email and password (Supabase Auth) at `/login`; create an account there too. Forgot password sends a reset link.
-- Everyone must sign in to open canvases or use the API. Access rules (link vs. invited, read-only vs. edit) come later;
-  new canvases already record their `owner`.
+- Everyone must sign in to open canvases or use the API.
+
+## Who can open a canvas
+Each canvas has its own people, each with a role:
+
+| Role | Can |
+|---|---|
+| View | see the canvas live; can't change anything |
+| Edit | change tables, columns and links |
+| Admin | also rename, share (add people, change roles, approve requests) and delete the canvas |
+
+- Whoever creates a canvas is its admin. A canvas always keeps at least one admin.
+- People who aren't on a canvas can't see it: it's not in their list, and its link shows "You don't have access"
+  with a **Request access** button. Admins see requests under **Share** and approve them with a role (or deny).
+- Admins can also invite by email; the invite turns into access when that person signs in (or signs up) with that email.
+- Stored in Supabase tables `canvas_members`, `canvas_invites`, `canvas_requests` (only the server can read them);
+  locally in `boards/access.json`. The server checks the role for every change, not just the screen.
 - Each account has a profile (`profiles` table, created automatically on sign-up, see `supabase-profiles.sql`):
   display name and color, editable from the round account button in the top bar. People on a canvas show as colored initials.
 - Turned on by `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY`. Without them (e.g. plain local runs) there's no sign-in.

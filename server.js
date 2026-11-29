@@ -9,6 +9,13 @@
 //   - otherwise                                       -> local files: the main canvas in DATA_FILE (default
 //                                                        schema.json), others in BOARDS_DIR (default boards/)
 // The main canvas starts from seed-schema.json the first time it has no saved data.
+//
+// Accounts and access (on when SUPABASE_PUBLISHABLE_KEY is set too):
+//   - everyone signs in; each canvas has its own members with a role: view, edit or admin
+//   - view: see it live; edit: change tables/columns/links; admin: also rename, share and delete it
+//   - people who aren't members can't see a canvas; they can ask for access, and an admin approves it
+//   - members/invites/requests live in Supabase tables canvas_members, canvas_invites, canvas_requests
+//     (or BOARDS_DIR/access.json when running on local files)
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -19,43 +26,47 @@ const { WebSocketServer } = require("ws");
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "schema.json");
 const BOARDS_DIR = process.env.BOARDS_DIR || path.join(__dirname, "boards");
+const ACCESS_FILE = path.join(BOARDS_DIR, "access.json");
 const SEED_FILE = path.join(__dirname, "seed-schema.json");
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
+const AUTH = !!(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const MAIN_ID = process.env.BOARD_ID || "main";
 const COLS = ["entities", "attrs", "links"];
+const ROLES = ["view", "edit", "admin"];
+const RANK = { view: 1, edit: 2, admin: 3 };
+const atLeast = (role, need) => (RANK[role] || 0) >= RANK[need];
 const validId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+const validUuid = (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
+const validEmail = (e) => typeof e === "string" && e.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
 const nameOf = (id, data) => (data && typeof data.name === "string" && data.name.trim()) || (id === MAIN_ID ? "Main canvas" : "Untitled canvas");
 
-// ---- storage: Supabase (PostgREST) or local files ----
-const supabase = SUPABASE_URL && SUPABASE_KEY ? {
+// ---- Supabase REST helper (secret key; server only) ----
+const supabase = SUPABASE_URL && SUPABASE_KEY ? (() => {
   // Older "service_role" keys are JWTs (eyJ...) and also go in Authorization; newer "sb_secret_..." keys only go in apikey.
-  headers: { apikey: SUPABASE_KEY, ...(SUPABASE_KEY.startsWith("eyJ") ? { Authorization: "Bearer " + SUPABASE_KEY } : {}), "Content-Type": "application/json" },
-  async load(id) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/boards?id=eq.${encodeURIComponent(id)}&select=data`, { headers: this.headers });
-    if (!r.ok) throw new Error(`Supabase load failed (${r.status}): ${await r.text()}`);
-    const rows = await r.json();
-    return rows.length ? rows[0].data : null;
+  const headers = { apikey: SUPABASE_KEY, ...(SUPABASE_KEY.startsWith("eyJ") ? { Authorization: "Bearer " + SUPABASE_KEY } : {}), "Content-Type": "application/json" };
+  return async function rest(method, pathAndQuery, body, prefer) {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/${pathAndQuery}`, { method, headers: { ...headers, ...(prefer ? { Prefer: prefer } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!r.ok) throw new Error(`Supabase ${method} ${pathAndQuery.split("?")[0]} failed (${r.status}): ${await r.text()}`);
+    return r.status === 204 || r.headers.get("content-length") === "0" ? null : r.json().catch(() => null);
+  };
+})() : null;
+const inList = (ids) => "(" + ids.map((x) => '"' + String(x).replace(/"/g, "") + '"').join(",") + ")";
+
+// ---- canvas storage: Supabase or local files ----
+const supaStore = supabase && {
+  async load(id) { const rows = await supabase("GET", `boards?id=eq.${encodeURIComponent(id)}&select=data`); return rows.length ? rows[0].data : null; },
+  async save(id, data) { await supabase("POST", "boards?on_conflict=id", { id, data, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal"); },
+  async remove(id) { await supabase("DELETE", `boards?id=eq.${encodeURIComponent(id)}`, undefined, "return=minimal"); },
+  async list(ids) {
+    if (ids && !ids.length) return [];
+    const filter = ids ? `id=in.${encodeURIComponent(inList(ids))}&` : "";
+    const rows = await supabase("GET", `boards?${filter}select=id,updated_at,name:data->>name,owner:data->>owner&order=updated_at.desc`);
+    return rows.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, main: b.id === MAIN_ID, owner: b.owner || null }));
   },
-  async save(id, data) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/boards?on_conflict=id`, {
-      method: "POST",
-      headers: { ...this.headers, Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify({ id, data, updated_at: new Date().toISOString() }),
-    });
-    if (!r.ok) throw new Error(`Supabase save failed (${r.status}): ${await r.text()}`);
-  },
-  async remove(id) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/boards?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { ...this.headers, Prefer: "return=minimal" } });
-    if (!r.ok) throw new Error(`Supabase delete failed (${r.status}): ${await r.text()}`);
-  },
-  async list() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/boards?select=id,updated_at,name:data->>name&order=updated_at.desc`, { headers: this.headers });
-    if (!r.ok) throw new Error(`Supabase list failed (${r.status}): ${await r.text()}`);
-    return (await r.json()).map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, main: b.id === MAIN_ID }));
-  },
-} : null;
+};
 const fileOf = (id) => (id === MAIN_ID ? DATA_FILE : path.join(BOARDS_DIR, id + ".json"));
 const fileStore = {
   async load(id) { return readJson(fileOf(id)); },
@@ -64,14 +75,85 @@ const fileStore = {
     await fs.promises.writeFile(fileOf(id), JSON.stringify(data, null, 2));
   },
   async remove(id) { await fs.promises.rm(fileOf(id), { force: true }); },
-  async list() {
-    const ids = [MAIN_ID];
-    try { for (const f of fs.readdirSync(BOARDS_DIR)) if (f.endsWith(".json") && validId(f.slice(0, -5))) ids.push(f.slice(0, -5)); } catch {}
-    return ids.filter((id) => fs.existsSync(fileOf(id))).map((id) => ({ id, name: nameOf(id, readJson(fileOf(id))), updated_at: fs.statSync(fileOf(id)).mtime.toISOString(), main: id === MAIN_ID }))
+  async list(only) {
+    let ids = [MAIN_ID];
+    try { for (const f of fs.readdirSync(BOARDS_DIR)) if (f.endsWith(".json") && f !== "access.json" && validId(f.slice(0, -5))) ids.push(f.slice(0, -5)); } catch {}
+    if (only) ids = ids.filter((id) => only.includes(id));
+    return ids.filter((id) => fs.existsSync(fileOf(id))).map((id) => { const d = readJson(fileOf(id)); return { id, name: nameOf(id, d), updated_at: fs.statSync(fileOf(id)).mtime.toISOString(), main: id === MAIN_ID, owner: (d && d.owner) || null }; })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 };
-const store = supabase || fileStore;
+const store = supaStore || fileStore;
+
+// ---- access: members, invites, requests ----
+const supaAccess = supabase && {
+  async roleOf(canvas, uid) { const r = await supabase("GET", `canvas_members?canvas_id=eq.${encodeURIComponent(canvas)}&user_id=eq.${uid}&select=role`); return r[0] ? r[0].role : null; },
+  async memberships(uid) { return (await supabase("GET", `canvas_members?user_id=eq.${uid}&select=canvas_id,role`)).map((r) => ({ canvas: r.canvas_id, role: r.role })); },
+  async members(canvas) { return (await supabase("GET", `canvas_members?canvas_id=eq.${encodeURIComponent(canvas)}&select=user_id,role,created_at&order=created_at`)).map((r) => ({ id: r.user_id, role: r.role })); },
+  async setMember(canvas, uid, role, by) { await supabase("POST", "canvas_members?on_conflict=canvas_id,user_id", { canvas_id: canvas, user_id: uid, role, added_by: by || null }, "resolution=merge-duplicates,return=minimal"); },
+  async removeMember(canvas, uid) { await supabase("DELETE", `canvas_members?canvas_id=eq.${encodeURIComponent(canvas)}&user_id=eq.${uid}`, undefined, "return=minimal"); },
+  async invites(canvas) { return (await supabase("GET", `canvas_invites?canvas_id=eq.${encodeURIComponent(canvas)}&select=email,role&order=created_at`)); },
+  async invitesFor(email) { return (await supabase("GET", `canvas_invites?email=eq.${encodeURIComponent(email)}&select=canvas_id,role,invited_by`)).map((r) => ({ canvas: r.canvas_id, role: r.role, by: r.invited_by })); },
+  async setInvite(canvas, email, role, by) { await supabase("POST", "canvas_invites?on_conflict=canvas_id,email", { canvas_id: canvas, email, role, invited_by: by || null }, "resolution=merge-duplicates,return=minimal"); },
+  async removeInvite(canvas, email) { await supabase("DELETE", `canvas_invites?canvas_id=eq.${encodeURIComponent(canvas)}&email=eq.${encodeURIComponent(email)}`, undefined, "return=minimal"); },
+  async requests(canvas) { return (await supabase("GET", `canvas_requests?canvas_id=eq.${encodeURIComponent(canvas)}&select=user_id,created_at&order=created_at`)).map((r) => ({ id: r.user_id, at: r.created_at })); },
+  async hasRequest(canvas, uid) { return (await supabase("GET", `canvas_requests?canvas_id=eq.${encodeURIComponent(canvas)}&user_id=eq.${uid}&select=user_id`)).length > 0; },
+  async addRequest(canvas, uid) { await supabase("POST", "canvas_requests?on_conflict=canvas_id,user_id", { canvas_id: canvas, user_id: uid }, "resolution=ignore-duplicates,return=minimal"); },
+  async removeRequest(canvas, uid) { await supabase("DELETE", `canvas_requests?canvas_id=eq.${encodeURIComponent(canvas)}&user_id=eq.${uid}`, undefined, "return=minimal"); },
+  async profiles(ids) { if (!ids.length) return {}; const rows = await supabase("GET", `profiles?id=in.${encodeURIComponent(inList(ids))}&select=id,display_name,color`); return Object.fromEntries(rows.map((p) => [p.id, { name: p.display_name, color: p.color }])); },
+};
+// Local-file version (same behaviour), kept in BOARDS_DIR/access.json.
+const fileAccess = (() => {
+  const read = () => readJson(ACCESS_FILE) || { members: {}, invites: {}, requests: {} };
+  const write = async (a) => { await fs.promises.mkdir(BOARDS_DIR, { recursive: true }); await fs.promises.writeFile(ACCESS_FILE, JSON.stringify(a, null, 2)); };
+  const edit = async (fn) => { const a = read(); fn(a); await write(a); };
+  return {
+    async roleOf(c, uid) { return (read().members[c] || {})[uid] || null; },
+    async memberships(uid) { return Object.entries(read().members).filter(([, m]) => m[uid]).map(([c, m]) => ({ canvas: c, role: m[uid] })); },
+    async members(c) { return Object.entries(read().members[c] || {}).map(([id, role]) => ({ id, role })); },
+    async setMember(c, uid, role) { await edit((a) => { (a.members[c] = a.members[c] || {})[uid] = role; }); },
+    async removeMember(c, uid) { await edit((a) => { if (a.members[c]) delete a.members[c][uid]; }); },
+    async invites(c) { return Object.entries(read().invites[c] || {}).map(([email, role]) => ({ email, role })); },
+    async invitesFor(email) { return Object.entries(read().invites).filter(([, m]) => m[email]).map(([c, m]) => ({ canvas: c, role: m[email] })); },
+    async setInvite(c, email, role) { await edit((a) => { (a.invites[c] = a.invites[c] || {})[email] = role; }); },
+    async removeInvite(c, email) { await edit((a) => { if (a.invites[c]) delete a.invites[c][email]; }); },
+    async requests(c) { return Object.entries(read().requests[c] || {}).map(([id, at]) => ({ id, at })); },
+    async hasRequest(c, uid) { return !!(read().requests[c] || {})[uid]; },
+    async addRequest(c, uid) { await edit((a) => { (a.requests[c] = a.requests[c] || {})[uid] = new Date().toISOString(); }); },
+    async removeRequest(c, uid) { await edit((a) => { if (a.requests[c]) delete a.requests[c][uid]; }); },
+    async profiles(ids) { return Object.fromEntries(ids.map((id) => [id, profileCache.get(id) || { name: "Someone", color: "#0d7480" }])); },
+    async removeCanvas(c) { await edit((a) => { delete a.members[c]; delete a.invites[c]; delete a.requests[c]; }); },
+  };
+})();
+const access = supaAccess || fileAccess;
+const profileCache = new Map(); // user id -> { name, color } of people seen by this server (used in local-file mode)
+
+// Turn email invites into memberships once that person signs in.
+async function claimInvites(user) {
+  if (!user.email) return;
+  const inv = await access.invitesFor(user.email);
+  for (const i of inv) {
+    const current = await access.roleOf(i.canvas, user.id);
+    if (!current || RANK[i.role] > RANK[current]) await access.setMember(i.canvas, user.id, i.role, i.by);
+    await access.removeInvite(i.canvas, user.email);
+    await access.removeRequest(i.canvas, user.id);
+  }
+}
+// The role someone has on a canvas (null = no access). With accounts off, everyone is admin.
+async function roleFor(user, canvas) {
+  if (!AUTH) return "admin";
+  if (!user || !user.id) return null;
+  let role = await access.roleOf(canvas, user.id);
+  if (!role) {
+    // a canvas made by an older version: its recorded owner becomes its admin the first time it's opened
+    const members = await access.members(canvas);
+    if (!members.length) {
+      const b = await getBoard(canvas);
+      if (b && b.state.owner === user.id) { await access.setMember(canvas, user.id, "admin"); role = "admin"; }
+    }
+  }
+  return role;
+}
 
 // ---- canvases in memory: loaded when someone opens one, saved shortly after each change ----
 const boards = new Map(); // id -> { id, state, clients:Set, timer, saving, dirty, unloadTimer }
@@ -106,11 +188,8 @@ for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, async () => {
   process.exit(0);
 });
 
-// ---- accounts (Supabase Auth) ----
-// On when SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are set: everyone must sign in to open canvases or use the API.
+// ---- sign-in check (Supabase Auth) ----
 // A sign-in token is checked by asking Supabase Auth who it belongs to (Supabase's recommended check).
-const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
-const AUTH = !!(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const tokenCache = new Map(); // token -> { user, until }
 async function verifyToken(token, fresh = false) {
   if (!token || typeof token !== "string" || token.length > 8192) return null;
@@ -128,10 +207,13 @@ async function verifyToken(token, fresh = false) {
   } catch {}
   const user = {
     id: u.id,
+    email: String(u.email || "").toLowerCase(), // server-only: used to match invites, never sent to other people
     name: (profile && profile.display_name) || String(u.email || "").split("@")[0] || "Someone",
     color: (profile && /^#[0-9a-fA-F]{6}$/.test(profile.color || "") && profile.color) || "#0d7480",
     avatar: (profile && /^https:\/\//.test(profile.avatar_url || "") && profile.avatar_url) || null,
   };
+  profileCache.set(user.id, { name: user.name, color: user.color });
+  if (!hit || fresh) { try { await claimInvites(user); } catch (e) { console.error("Couldn't apply invites:", e.message); } }
   if (tokenCache.size > 2000) tokenCache.clear();
   tokenCache.set(token, { user, until: Date.now() + 60000 });
   return user;
@@ -145,8 +227,19 @@ async function requireUser(req, res) {
   return u;
 }
 
-// ---- HTTP: pages, static files, and the small canvases API ----
+// ---- live updates to people already on a canvas when their access changes ----
+async function refreshAccess(canvas, uid) {
+  const b = boards.get(canvas); if (!b) return;
+  const role = await access.roleOf(canvas, uid);
+  for (const c of [...b.clients]) if (c.user && c.user.id === uid) {
+    if (!role) { send(c, { type: "no_access", reason: "removed" }); c.close(); }
+    else { c.role = role; send(c, { type: "role", role }); }
+  }
+}
+
+// ---- HTTP ----
 const sendJson = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
+const readBody = (req) => new Promise((ok) => { let body = ""; req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(body || "{}")); } catch { ok({}); } }); });
 const serveFile = (res, rel) => {
   const full = path.join(__dirname, "public", path.normalize(rel));
   if (!full.startsWith(path.join(__dirname, "public"))) { res.writeHead(403); return res.end(); }
@@ -157,6 +250,8 @@ const serveFile = (res, rel) => {
     res.end(buf);
   });
 };
+const fail = (res, e, msg) => { console.error(e.message); sendJson(res, 502, { error: msg }); };
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
@@ -166,41 +261,133 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
     return res.end("window.SB_CONFIG = " + JSON.stringify(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }) + ";");
   }
+
+  // List: only the canvases you're a member of, with your role.
   if (p === "/api/boards" && req.method === "GET") {
-    if (!(await requireUser(req, res))) return;
-    try { return sendJson(res, 200, await store.list()); } catch (e) { console.error(e.message); return sendJson(res, 502, { error: "Couldn't load the list of canvases." }); }
-  }
-  if (p === "/api/boards" && req.method === "POST") {
-    let body = "";
-    req.on("data", (c) => { body += c; if (body.length > 10000) req.destroy(); });
-    req.on("end", async () => {
-      const user = await requireUser(req, res); if (!user) return;
-      let name = ""; try { name = String(JSON.parse(body || "{}").name || ""); } catch {}
-      name = name.trim().slice(0, 80) || "Untitled canvas";
-      const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
-      // owner is recorded now so access rules (invite-only, read-only) can build on it later
-      try { await store.save(id, { name, owner: user.id, created_at: new Date().toISOString(), entities: {}, attrs: {}, links: {} }); sendJson(res, 201, { id, name }); }
-      catch (e) { console.error(e.message); sendJson(res, 502, { error: "Couldn't create the canvas." }); }
-    });
-    return;
-  }
-  const del = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})$/);
-  if (del && req.method === "DELETE") {
-    if (!(await requireUser(req, res))) return;
-    const id = del[1];
-    if (id === MAIN_ID) return sendJson(res, 400, { error: "The main canvas can't be deleted." });
+    const user = await requireUser(req, res); if (!user) return;
     try {
-      const b = boards.get(id);
-      if (b) { b.deleted = true; clearTimeout(b.timer); clearTimeout(b.unloadTimer); }
-      await store.remove(id);
-      if (b) { b.clients.forEach((c) => { send(c, { type: "deleted" }); c.close(); }); boards.delete(id); }
-      return sendJson(res, 200, { deleted: id });
-    } catch (e) {
-      console.error(e.message);
-      const b = boards.get(id); if (b) b.deleted = false;
-      return sendJson(res, 502, { error: "Couldn't delete the canvas." });
-    }
+      if (!AUTH) return sendJson(res, 200, (await store.list()).map((b) => ({ ...b, role: "admin" })));
+      const mine = await access.memberships(user.id);
+      const roles = Object.fromEntries(mine.map((m) => [m.canvas, m.role]));
+      // canvases from older versions that this person created but nobody is a member of yet
+      for (const b of await store.list()) if (!roles[b.id] && b.owner === user.id && !(await access.members(b.id)).length) { await access.setMember(b.id, user.id, "admin"); roles[b.id] = "admin"; }
+      const list = await store.list(Object.keys(roles));
+      return sendJson(res, 200, list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, main: b.main, role: roles[b.id] })));
+    } catch (e) { return fail(res, e, "Couldn't load the list of canvases."); }
   }
+
+  // Create: you become its admin.
+  if (p === "/api/boards" && req.method === "POST") {
+    const body = await readBody(req);
+    const user = await requireUser(req, res); if (!user) return;
+    const name = String(body.name || "").trim().slice(0, 80) || "Untitled canvas";
+    const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
+    try {
+      await store.save(id, { name, owner: user.id, created_at: new Date().toISOString(), entities: {}, attrs: {}, links: {} });
+      if (AUTH) await access.setMember(id, user.id, "admin", user.id);
+      return sendJson(res, 201, { id, name });
+    } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+  }
+
+  const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request)?$/);
+  if (m) {
+    const id = m[1], sub = m[2] || "";
+    const user = await requireUser(req, res); if (!user) return;
+    let role;
+    try { role = await roleFor(user, id); } catch (e) { return fail(res, e, "Couldn't check your access."); }
+
+    // Delete: admins only; the main canvas can't be deleted.
+    if (!sub && req.method === "DELETE") {
+      if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can delete it." });
+      if (id === MAIN_ID) return sendJson(res, 400, { error: "The main canvas can't be deleted." });
+      try {
+        const b = boards.get(id);
+        if (b) { b.deleted = true; clearTimeout(b.timer); clearTimeout(b.unloadTimer); }
+        await store.remove(id); // Supabase removes its members/invites/requests too (on delete cascade)
+        if (!supaAccess) await fileAccess.removeCanvas(id);
+        if (b) { b.clients.forEach((c) => { send(c, { type: "deleted" }); c.close(); }); boards.delete(id); }
+        return sendJson(res, 200, { deleted: id });
+      } catch (e) {
+        const b = boards.get(id); if (b) b.deleted = false;
+        return fail(res, e, "Couldn't delete the canvas.");
+      }
+    }
+
+    // Ask for access (people who aren't members yet).
+    if (sub === "/request" && req.method === "POST") {
+      if (!AUTH) return sendJson(res, 400, { error: "Accounts are off." });
+      if (role) return sendJson(res, 200, { role });
+      try {
+        if (!(await store.load(id))) return sendJson(res, 404, { error: "This canvas doesn't exist." });
+        await access.addRequest(id, user.id);
+        // tell admins who have the canvas open, so their Share panel can update
+        const b = boards.get(id);
+        if (b) for (const c of b.clients) if (atLeast(c.role, "admin")) send(c, { type: "access_changed" });
+        return sendJson(res, 200, { requested: true });
+      } catch (e) { return fail(res, e, "Couldn't send the request."); }
+    }
+
+    // Sharing: see and change who has access (admins only).
+    if (sub === "/access") {
+      if (!AUTH) return sendJson(res, 400, { error: "Accounts are off." });
+      if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can manage access." });
+      if (req.method === "GET") {
+        try {
+          const [members, invites, requests] = await Promise.all([access.members(id), access.invites(id), access.requests(id)]);
+          const names = await access.profiles([...members.map((x) => x.id), ...requests.map((x) => x.id)]);
+          const who = (uid) => names[uid] || { name: "Someone", color: "#0d7480" };
+          return sendJson(res, 200, {
+            you: user.id,
+            members: members.map((x) => ({ id: x.id, role: x.role, ...who(x.id) })),
+            invites, requests: requests.map((x) => ({ id: x.id, at: x.at, ...who(x.id) })),
+          });
+        } catch (e) { return fail(res, e, "Couldn't load who has access."); }
+      }
+      if (req.method === "POST") {
+        const body = await readBody(req);
+        const r = ROLES.includes(body.role) ? body.role : null;
+        try {
+          const members = await access.members(id);
+          const admins = members.filter((x) => x.role === "admin").map((x) => x.id);
+          const lastAdmin = (uid) => admins.length === 1 && admins[0] === uid;
+          switch (body.action) {
+            case "invite": {
+              const email = String(body.email || "").trim().toLowerCase();
+              if (!validEmail(email)) return sendJson(res, 400, { error: "That doesn't look like an email address." });
+              if (!r) return sendJson(res, 400, { error: "Pick a role." });
+              await access.setInvite(id, email, r, user.id);
+              break;
+            }
+            case "uninvite": await access.removeInvite(id, String(body.email || "").toLowerCase()); break;
+            case "set": {
+              if (!validUuid(body.userId) || !r) return sendJson(res, 400, { error: "Pick a person and a role." });
+              if (!members.some((x) => x.id === body.userId)) return sendJson(res, 404, { error: "That person isn't on this canvas." });
+              if (r !== "admin" && lastAdmin(body.userId)) return sendJson(res, 400, { error: "A canvas needs at least one admin. Make someone else admin first." });
+              await access.setMember(id, body.userId, r, user.id); await refreshAccess(id, body.userId);
+              break;
+            }
+            case "remove": {
+              if (!validUuid(body.userId)) return sendJson(res, 400, { error: "Pick a person." });
+              if (lastAdmin(body.userId)) return sendJson(res, 400, { error: "A canvas needs at least one admin. Make someone else admin first." });
+              await access.removeMember(id, body.userId); await refreshAccess(id, body.userId);
+              break;
+            }
+            case "approve": {
+              if (!validUuid(body.userId) || !r) return sendJson(res, 400, { error: "Pick a role." });
+              if (!(await access.hasRequest(id, body.userId))) return sendJson(res, 404, { error: "That request is gone." });
+              await access.setMember(id, body.userId, r, user.id); await access.removeRequest(id, body.userId);
+              break;
+            }
+            case "deny": if (validUuid(body.userId)) await access.removeRequest(id, body.userId); break;
+            default: return sendJson(res, 400, { error: "Unknown action." });
+          }
+          return sendJson(res, 200, { ok: true });
+        } catch (e) { return fail(res, e, "Couldn't change access."); }
+      }
+    }
+    return sendJson(res, 405, { error: "Not allowed." });
+  }
+
   if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) return serveFile(res, "index.html");
   if (p === "/boards" || p === "/boards/") return serveFile(res, "boards.html");
   if (p === "/login" || p === "/login/") return serveFile(res, "login.html");
@@ -214,7 +401,7 @@ const broadcast = (b, msg, except) => b.clients.forEach((c) => c !== except && s
 // Who's here: one entry per signed-in person (a person with two tabs counts once).
 function sendPeers(b) {
   const people = new Map();
-  for (const c of b.clients) if (c.user && c.user.id && !people.has(c.user.id)) people.set(c.user.id, { id: c.user.id, name: c.user.name, color: c.user.color, avatar: c.user.avatar });
+  for (const c of b.clients) if (c.user && c.user.id && !people.has(c.user.id)) people.set(c.user.id, { id: c.user.id, name: c.user.name, color: c.user.color, avatar: c.user.avatar, role: c.role });
   b.clients.forEach((c) => send(c, { type: "peers", count: b.clients.size, people: [...people.values()], you: c.user && c.user.id }));
 }
 
@@ -236,26 +423,38 @@ wss.on("connection", (ws, req) => {
 
 async function join(ws, id, user) {
   ws.user = user;
-  let b;
-  try { b = await getBoard(id); } catch (e) { console.error(e.message); send(ws, { type: "error", message: "Couldn't load this canvas. Try again in a moment." }); return ws.close(); }
+  let b, role;
+  try {
+    b = await getBoard(id);
+    if (b) role = await roleFor(user, id);
+  } catch (e) { console.error(e.message); send(ws, { type: "error", message: "Couldn't load this canvas. Try again in a moment." }); return ws.close(); }
   if (!b) { send(ws, { type: "missing" }); return ws.close(); }
+  if (!role) {
+    // not a member: say so (no canvas content) and whether they already asked
+    let requested = false; try { requested = await access.hasRequest(id, user.id); } catch {}
+    send(ws, { type: "no_access", requested });
+    return ws.close();
+  }
   if (ws.readyState !== 1) return;
+  ws.role = role;
   clearTimeout(b.unloadTimer);
   b.clients.add(ws);
-  send(ws, { type: "init", state: b.state, board: { id, name: nameOf(id, b.state) } });
+  send(ws, { type: "init", state: b.state, board: { id, name: nameOf(id, b.state) }, role });
   sendPeers(b);
 
   ws.on("message", (raw) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
-    if (msg.type === "drag") {                // live position while someone drags (not saved)
-      if (validId(msg.id)) broadcast(b, { type: "drag", id: msg.id, x: +msg.x || 0, y: +msg.y || 0, done: !!msg.done }, ws);
-      return;
-    }
     if (msg.type === "profile" && AUTH) {     // someone changed their name/color: refresh it for everyone
       verifyToken(msg.token, true).then((u) => { if (u && ws.user && u.id === ws.user.id) { ws.user = u; sendPeers(b); } }).catch(() => {});
       return;
     }
-    if (msg.type === "rename") {              // canvas name
+    if (!atLeast(ws.role, "edit")) return;     // view-only: nothing below is allowed
+    if (msg.type === "drag") {                // live position while someone drags (not saved)
+      if (validId(msg.id)) broadcast(b, { type: "drag", id: msg.id, x: +msg.x || 0, y: +msg.y || 0, done: !!msg.done }, ws);
+      return;
+    }
+    if (msg.type === "rename") {              // canvas name: admins only
+      if (!atLeast(ws.role, "admin")) return;
       const name = String(msg.name || "").trim().slice(0, 80);
       if (!name) return;
       b.state.name = name; save(b);
