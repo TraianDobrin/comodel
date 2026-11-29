@@ -1,14 +1,14 @@
 // Comodel server: serves the pages and syncs each canvas live over WebSockets.
 // Run:  node server.js        (then open http://localhost:3000)
 //
-// Canvases ("boards"): every canvas has an id and its own link, /b/<id>. The main canvas (BOARD_ID, default
-// "main") is also at /. The list of canvases is at /boards. Each canvas is its own live room.
+// Canvases ("boards"): every canvas has an id and its own link, /b/<id>. The first canvas (BOARD_ID, default
+// "main") is an ordinary canvas; it's only the default room for local runs without accounts. The list is at /boards (and /). Each canvas is its own live room.
 //
 // Where canvases are saved:
 //   - SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY set  -> one row per canvas in the Supabase table "boards" (Render)
 //   - otherwise                                       -> local files: the main canvas in DATA_FILE (default
 //                                                        schema.json), others in BOARDS_DIR (default boards/)
-// The main canvas starts from seed-schema.json the first time it has no saved data.
+// Locally, the first run (no saved files yet) starts with one example canvas from seed-schema.json.
 //
 // Accounts and access (on when SUPABASE_PUBLISHABLE_KEY is set too):
 //   - everyone signs in; each canvas has its own members with a role: view, edit or admin
@@ -33,6 +33,8 @@ const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const AUTH = !!(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 const MAIN_ID = process.env.BOARD_ID || "main";
+// The site's own address (e.g. comodel.app). Pages opened on the old Render address are sent there, same path.
+const CANONICAL_HOST = /^[a-z0-9.-]+$/i.test(process.env.CANONICAL_HOST || "") ? process.env.CANONICAL_HOST.toLowerCase() : "";
 const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
 const COLS = ["entities", "attrs", "links"];
 const ROLES = ["view", "edit", "admin"];
@@ -71,7 +73,7 @@ const supaStore = supabase && {
     if (ids && !ids.length) return [];
     const filter = ids ? `id=in.${encodeURIComponent(inList(ids))}&` : "";
     const rows = await supabase("GET", `boards?${filter}select=id,updated_at,name:data->>name,owner:data->>owner&order=updated_at.desc`);
-    return rows.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, main: b.id === MAIN_ID, owner: b.owner || null }));
+    return rows.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, owner: b.owner || null }));
   },
 };
 const fileOf = (id) => (id === MAIN_ID ? DATA_FILE : path.join(BOARDS_DIR, id + ".json"));
@@ -87,7 +89,7 @@ const fileStore = {
     let ids = [MAIN_ID];
     try { for (const f of fs.readdirSync(BOARDS_DIR)) if (f.endsWith(".json") && f !== "access.json" && validId(f.slice(0, -5))) ids.push(f.slice(0, -5)); } catch {}
     if (only) ids = ids.filter((id) => only.includes(id));
-    return ids.filter((id) => fs.existsSync(fileOf(id))).map((id) => { const d = readJson(fileOf(id)); return { id, name: nameOf(id, d), updated_at: fs.statSync(fileOf(id)).mtime.toISOString(), main: id === MAIN_ID, owner: (d && d.owner) || null }; })
+    return ids.filter((id) => fs.existsSync(fileOf(id))).map((id) => { const d = readJson(fileOf(id)); return { id, name: nameOf(id, d), updated_at: fs.statSync(fileOf(id)).mtime.toISOString(), owner: (d && d.owner) || null }; })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   },
 };
@@ -178,7 +180,8 @@ function getBoard(id) {
   if (loading.has(id)) return loading.get(id);
   const p = (async () => {
     let data = await store.load(id), seeded = false;
-    if (!data && id === MAIN_ID) { data = readJson(SEED_FILE); seeded = !!data; if (data) console.log("Main canvas had no saved data: started from seed-schema.json."); }
+    // a brand-new local copy (no saved files yet) starts with the example schema; Supabase never re-creates a deleted canvas
+    if (!data && id === MAIN_ID && !supabase && !fs.existsSync(BOARDS_DIR)) { data = readJson(SEED_FILE); seeded = !!data; if (data) console.log("Main canvas had no saved data: started from seed-schema.json."); }
     if (!data) return null; // canvases are only created from the Canvases page, not by typing a link
     const b = { id, state: data, clients: new Set(), timer: null, saving: false, dirty: false, unloadTimer: null };
     for (const c of COLS) b.state[c] = b.state[c] || {};
@@ -398,7 +401,7 @@ async function buildStats() {
     daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
     people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
       .sort((x, y) => (y.lastSeen || "").localeCompare(x.lastSeen || "") || y.opens30 - x.opens30),
-    canvases: canvases.map((c) => ({ name: c.name, main: c.main, opens30: (perCanvas[c.id] || {}).opens || 0, people30: perCanvas[c.id] ? perCanvas[c.id].people.size : 0, lastOpened: (perCanvas[c.id] || {}).last || null }))
+    canvases: canvases.map((c) => ({ name: c.name, opens30: (perCanvas[c.id] || {}).opens || 0, people30: perCanvas[c.id] ? perCanvas[c.id].people.size : 0, lastOpened: (perCanvas[c.id] || {}).last || null }))
       .sort((x, y) => y.opens30 - x.opens30 || (y.lastOpened || "").localeCompare(x.lastOpened || "")),
   };
 }
@@ -437,6 +440,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
   if (p === "/healthz") { res.writeHead(200); return res.end("ok"); }
+  // Old address -> new one (pages only: API calls and live connections from pages still open there keep working).
+  const host = String(req.headers.host || "").toLowerCase().split(":")[0];
+  if (CANONICAL_HOST && host.endsWith(".onrender.com") && (req.method === "GET" || req.method === "HEAD") && !p.startsWith("/api/")) {
+    res.writeHead(301, { Location: "https://" + CANONICAL_HOST + req.url, "Cache-Control": "no-store" });
+    return res.end();
+  }
   // Public settings for the pages (the publishable key is meant to be public).
   // Visitor counting with GoatCounter (goatcounter.com): on when GOATCOUNTER_CODE is set (your GoatCounter name).
   // Canvas links are counted as "/canvas" so canvas ids aren't sent to GoatCounter. Off locally (it skips localhost).
@@ -475,14 +484,14 @@ const server = http.createServer(async (req, res) => {
           for (const b of orphans) if (!withMembers.has(b.id)) { await access.setMember(b.id, user.id, "admin"); rows.set(b.id, { ...b, role: "admin" }); }
         }
         const list = [...rows.values()].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-        return sendJson(res, 200, list.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, main: b.id === MAIN_ID, role: b.role })));
+        return sendJson(res, 200, list.map((b) => ({ id: b.id, name: nameOf(b.id, { name: b.name }), updated_at: b.updated_at, role: b.role })));
       }
       const mine = await access.memberships(user.id);
       const roles = Object.fromEntries(mine.map((m) => [m.canvas, m.role]));
       // canvases from older versions that this person created but nobody is a member of yet
       for (const b of await store.list()) if (!roles[b.id] && b.owner === user.id && !(await access.members(b.id)).length) { await access.setMember(b.id, user.id, "admin"); roles[b.id] = "admin"; }
       const list = await store.list(Object.keys(roles));
-      return sendJson(res, 200, list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, main: b.main, role: roles[b.id] })));
+      return sendJson(res, 200, list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: roles[b.id] })));
     } catch (e) { return fail(res, e, "Couldn't load the list of canvases."); }
   }
 
@@ -506,11 +515,10 @@ const server = http.createServer(async (req, res) => {
     let role;
     try { role = await roleFor(user, id); } catch (e) { return fail(res, e, "Couldn't check your access."); }
 
-    // Delete: admins only; the main canvas can't be deleted.
+    // Delete: admins only.
     if (!sub && req.method === "DELETE") {
       if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can delete it." });
-      if (id === MAIN_ID) return sendJson(res, 400, { error: "The main canvas can't be deleted." });
-      try {
+        try {
         const b = boards.get(id);
         if (b) { b.deleted = true; clearTimeout(b.timer); clearTimeout(b.unloadTimer); }
         await store.remove(id); // Supabase removes its members/invites/requests too (on delete cascade)
@@ -621,6 +629,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Pages (each visit is logged for the Stats page).
+  // Home: with accounts on, the site's address opens your canvases (or sign-in); canvases are at /b/<id>
+  // (the first one at /b/main), so a canvas shared with anyone who has the link never opens by accident here.
+  if (p === "/" && AUTH) { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
   if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { logPage(req, res, "board"); return serveFile(res, "index.html"); }
   if (p === "/boards" || p === "/boards/") { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
   if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }
@@ -628,7 +639,7 @@ const server = http.createServer(async (req, res) => {
   return serveFile(res, p.slice(1));
 });
 
-// ---- WebSockets: one room per canvas (ws://host/ws?board=<id>; no id = main canvas) ----
+// ---- WebSockets: one room per canvas (ws://host/ws?board=<id>; no id = BOARD_ID, for local runs) ----
 const wss = new WebSocketServer({ server });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 const broadcast = (b, msg, except) => b.clients.forEach((c) => c !== except && send(c, msg));
@@ -723,9 +734,9 @@ async function join(ws, id, user) {
   });
 }
 
-// Check storage works (and load the main canvas) before accepting anyone.
+// Check storage works before accepting anyone (locally this also sets up the example canvas the first time).
 (async () => {
-  try { await getBoard(MAIN_ID); }
+  try { if (supabase) await store.load(MAIN_ID); else await getBoard(MAIN_ID); }
   catch (e) { console.error(e.message); console.error("Not starting, so saved canvases can't be overwritten. Check the Supabase settings."); process.exit(1); }
   server.listen(PORT, () => {
     console.log(`Comodel running (saving to ${supabase ? "Supabase" : DATA_FILE + " and " + BOARDS_DIR}; accounts ${AUTH ? "on" : "off"}).\n  On this computer:  http://localhost:${PORT}`);

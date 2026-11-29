@@ -96,10 +96,9 @@ form:focus-within { border-color: var(--accent); }
   function row(b) {
     const item = mk("div", "item");
     const open = mk("a", "open"); open.href = "/b/" + encodeURIComponent(b.id);
-    open.append(mk("span", "name", b.name), mk("span", "when", b.updated_at ? "edited " + ago(b.updated_at) : ""), mk("span", "link", b.main ? location.origin + "/" : linkFor(b.id)));
+    open.append(mk("span", "name", b.name), mk("span", "when", b.updated_at ? "edited " + ago(b.updated_at) : ""), mk("span", "link", linkFor(b.id)));
     item.appendChild(open);
     if (b.role && SBAuth.enabled) { const r = mk("span", "tag role-" + b.role, { view: "View only", edit: "Editor", admin: "Admin" }[b.role] || b.role); item.appendChild(r); }
-    if (b.main) { const t = mk("span", "tag", "Main"); t.title = "The main canvas opens at the site's address and can't be deleted."; item.appendChild(t); return item; }
     if (b.role && b.role !== "admin") return item; // only admins can delete
     const del = mk("button", "del", "Delete"); del.type = "button"; del.setAttribute("aria-label", "Delete " + b.name);
     del.addEventListener("click", () => askDelete(item, b, del));

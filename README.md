@@ -1,6 +1,6 @@
 # Comodel
 
-Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
+Live at **https://comodel.app**. Design a database schema together in real time (tables, columns, PK/FK, links), synced over WebSockets.
 
 ## Accounts
 - Sign in with email and password (Supabase Auth) at `/login`; create an account there too. Forgot password sends a reset link.
@@ -34,11 +34,10 @@ Each canvas has its own people, each with a role:
 
 ## Canvases
 - **`/boards`** lists every canvas and has **New canvas**. Each canvas has its own link, `/b/<id>`, and its own live room.
-- The main canvas is at `/` (and `/b/main`). Click a canvas's name at the top to rename it.
+- The site's address (`/`) opens your Canvases list (or sign-in). The first canvas is at `/b/main`; it's an ordinary canvas like any other. Click a canvas's name at the top to rename it.
 - Saved as one row per canvas in the Supabase `boards` table (locally: `schema.json` for the main canvas, `boards/<id>.json` for others).
 - A wrong `/b/...` link shows "This canvas doesn't exist" instead of creating one.
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
-  The main canvas can't be deleted.
 
 ## Site stats (/stats)
 Only site admins (Supabase table `site_admins`; just the owner) can open `/stats` (also linked from Canvases).
@@ -105,6 +104,7 @@ Anyone with the link can edit the board, so share it only with your team.
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Save the board in Supabase (table `boards`). Without them, saves to `DATA_FILE`. |
 | `SUPABASE_PUBLISHABLE_KEY` | Public key; turns on sign-in. |
 | `GOATCOUNTER_CODE` | Your GoatCounter name; turns on visitor counting. |
+| `CANONICAL_HOST` | The site's own domain (`comodel.app`); page visits to the old `*.onrender.com` address are redirected there. |
 | `BOARD_ID` | Which row of `boards` to use (default `main`). |
 | `DATA_FILE` | Local save file (default `schema.json`). |
 | `PORT` | Set by Render automatically. |

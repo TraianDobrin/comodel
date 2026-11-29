@@ -24,3 +24,6 @@ services:
       # your GoatCounter name (the part before .goatcounter.com); turns on GoatCounter visitor counting
       - key: GOATCOUNTER_CODE
         value: tottraian
+      # the site's address: visits to schema-board.onrender.com are sent here
+      - key: CANONICAL_HOST
+        value: comodel.app

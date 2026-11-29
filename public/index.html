@@ -1501,7 +1501,7 @@ body.guest #canvasesBtn { display: none; }
     }
     if (!data.invites.length) inv.appendChild(el("div", "shareempty", { textContent: "Invited people join as soon as they sign in with that email (or create an account with it)." }));
   }
-  $("shareBtn").addEventListener("click", () => { $("shareUrl").textContent = location.origin + (BOARD ? "/b/" + BOARD : "/"); $("shareDlg").showModal(); loadShare(); });
+  $("shareBtn").addEventListener("click", () => { $("shareUrl").textContent = location.origin + "/b/" + (BOARD || "main"); $("shareDlg").showModal(); loadShare(); });
   $("shareClose").addEventListener("click", () => $("shareDlg").close());
   $("shareCopy").addEventListener("click", () => {
     const t = $("shareUrl").textContent;

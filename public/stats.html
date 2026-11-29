@@ -209,7 +209,7 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
         return [who, td(p.joined ? new Date(p.joined).toLocaleDateString() : "–", "when"), td(ago(p.lastSeen), "when"), td(fmt(p.opens30), "n"), td(fmt(p.canvases30), "n")];
       }));
     table($("canvasTable"), [["Canvas"], ["Opens", 1], ["People", 1], ["Last opened"]],
-      s.canvases.map((c) => { const n = mk("td", "", c.name); if (c.main) n.appendChild(mk("span", "tag", "Main")); return [n, td(fmt(c.opens30), "n"), td(fmt(c.people30), "n"), td(ago(c.lastOpened), "when")]; }));
+      s.canvases.map((c) => { const n = mk("td", "", c.name); return [n, td(fmt(c.opens30), "n"), td(fmt(c.people30), "n"), td(ago(c.lastOpened), "when")]; }));
   }
 
   async function load() {
