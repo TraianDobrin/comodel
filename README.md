@@ -64,8 +64,9 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
 ## Using the board
 - **Zoom:** mouse wheel or the − / + / Fit buttons. **Pan:** drag empty space (or right-drag anywhere). The canvas grows in every direction.
 - **Primary key:** the bar under a table's name shows its key; click **Edit** and tick one column, or several for a composite key.
-- **Nullable:** the **?** on a column row: grey = required (NOT NULL), colored = can be empty (NULL). Key columns are
-  always required. A nullable FK makes the relationship optional: a circle and "0..1" at the parent end.
+- **Nullable / not null:** columns can be empty (NULL) by default. Click **NN** on a row to make it required
+  (NOT NULL). Primary key columns (every column of a composite key too) are always NOT NULL and have no NN.
+  A foreign key that can be empty makes the relationship optional: a circle and "0..1" at the parent end.
 - **Relationships:** set a column to **FK** and pick the column it points to. Lines are drawn from the FKs, with crow's-foot ends (bar = one, fork = many). Hover a line to see which columns it joins.
 - **Canvas tools:** the button at the bottom left opens a panel with Add table, Link tables and Tidy up (remembered open/closed).
 - **Tidy up:** rearranges the tables so lines cross as little as possible (tables a table points to go to its left,
@@ -84,7 +85,7 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
         photo_path text
       }
 
-  `pk` marks key columns, `null` a column that can be empty, `> table.column` makes a foreign key. Tables and columns are matched by name, so
+  `pk` marks key columns, `not null` a column that must always have a value, `> table.column` makes a foreign key. Tables and columns are matched by name, so
   positions are kept; renaming a table in the code replaces it (it moves to the right of the board).
 
 ## Run locally
