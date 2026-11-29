@@ -36,6 +36,9 @@ const MAIN_ID = process.env.BOARD_ID || "main";
 // The site's own address (e.g. comodel.app). Pages opened on the old Render address are sent there, same path.
 // A canvas shared with anyone who has the link, shown as "See an example" on the landing page (optional).
 const DEMO_CANVAS = /^[A-Za-z0-9_-]{1,40}$/.test(process.env.DEMO_CANVAS || "") ? process.env.DEMO_CANVAS : "";
+// Google sign-in (the same Web Client ID that's in Supabase -> Providers -> Google; public, not a secret). With it, the
+// sign-in page shows Google's own button, so Google's screen names comodel.app instead of the Supabase address.
+const GOOGLE_CLIENT_ID = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(process.env.GOOGLE_CLIENT_ID || "") ? process.env.GOOGLE_CLIENT_ID : "";
 const CANONICAL_HOST = /^[a-z0-9.-]+$/i.test(process.env.CANONICAL_HOST || "") ? process.env.CANONICAL_HOST.toLowerCase() : "";
 const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
 const COLS = ["entities", "attrs", "links"];
@@ -464,7 +467,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === "/config.js") {
     res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store" });
-    return res.end("window.SB_CONFIG = " + JSON.stringify({ ...(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }), demo: DEMO_CANVAS || null }) + ";");
+    return res.end("window.SB_CONFIG = " + JSON.stringify({ ...(AUTH ? { url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY } : { url: null, key: null }), demo: DEMO_CANVAS || null, google: (AUTH && GOOGLE_CLIENT_ID) || null }) + ";");
   }
 
   // List: only the canvases you're a member of, with your role.

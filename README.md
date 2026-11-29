@@ -111,6 +111,7 @@ Anyone with the link can edit the board, so share it only with your team.
 | `GOATCOUNTER_CODE` | Your GoatCounter name; turns on visitor counting. |
 | `CANONICAL_HOST` | The site's own domain (`comodel.app`); page visits to the old `*.onrender.com` address are redirected there. |
 | `DEMO_CANVAS` | Optional: id of a canvas shared with anyone who has the link; the landing page then shows **See an example**. |
+| `GOOGLE_CLIENT_ID` | The Google Web Client ID (same as in Supabase; public). The sign-in page then uses Google's own button, so Google's screen names comodel.app instead of the Supabase address. |
 | `BOARD_ID` | Which row of `boards` to use (default `main`). |
 | `DATA_FILE` | Local save file (default `schema.json`). |
 | `PORT` | Set by Render automatically. |
