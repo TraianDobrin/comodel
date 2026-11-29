@@ -1,22 +1,26 @@
-# Render blueprint: New -> Blueprint -> pick this repo. Render asks for the two secret values.
+# Render blueprint: New -> Blueprint -> pick this repo. Render asks only for the secret Supabase key.
 services:
   - type: web
     name: schema-board
     runtime: node
     plan: free
+    # Frankfurt: close to the Supabase database (Ireland) and to the team (Europe).
+    # Render can't move an existing service to another region; a region change means creating the service again.
+    region: frankfurt
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
       - key: SUPABASE_URL
-        sync: false
+        value: https://gosypiypetgkmxvkwpex.supabase.co
+      # secret: Supabase -> Project Settings -> API Keys -> secret key (sb_secret_...); never put it in this file
       - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: BOARD_ID
-        value: main
-      # your GoatCounter name (the part before .goatcounter.com); turns on visitor counting
-      - key: GOATCOUNTER_CODE
         sync: false
       # public key (safe in web pages); turns on sign-in
       - key: SUPABASE_PUBLISHABLE_KEY
         value: sb_publishable_h46J7TDTrnK20gaxbSu8YA_EmKft5O8
+      - key: BOARD_ID
+        value: main
+      # your GoatCounter name (the part before .goatcounter.com); turns on GoatCounter visitor counting
+      - key: GOATCOUNTER_CODE
+        value: tottraian

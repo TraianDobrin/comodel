@@ -31,11 +31,6 @@ button, input { font: inherit; color: inherit; }
 .card { width: min(400px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.08); padding: 28px; display: flex; flex-direction: column; gap: 18px; }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: -0.01em; }
 .brand small { display: block; font-family: var(--font-body); font-weight: 400; font-size: 13px; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
-/* a tiny "table" motif: one key row, like the board's cards */
-.motif { font-family: var(--font-mono); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.motif div { padding: 4px 10px; border-top: 1px solid var(--line); }
-.motif div:first-child { border-top: 0; background: var(--accent-soft); color: var(--ink); font-family: var(--font-display); font-weight: 600; font-size: 12px; }
-.motif .k { background: color-mix(in srgb, var(--pk) 12%, transparent); box-shadow: inset 3px 0 0 var(--pk); }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg); border-radius: 8px; padding: 3px; }
 .tabs button { border: 0; background: transparent; border-radius: 6px; padding: 7px; font-weight: 500; cursor: pointer; color: var(--muted); }
 .tabs button[aria-selected=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
@@ -61,7 +56,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div id="themePick" style="position:fixed; top:calc(12px + env(safe-area-inset-top, 0px)); right:max(12px, env(safe-area-inset-right, 0px))"></div>
 <main class="card">
   <div class="brand">Schema Board<small>Design database schemas together, live.</small></div>
-  <div class="motif" aria-hidden="true"><div>profiles</div><div class="k">id uuid · pk</div><div>display_name text</div></div>
 
   <div id="off" hidden>
     <p>Accounts aren't set up on this server, so there's nothing to sign in to. <a href="/">Open the board</a>.</p>
