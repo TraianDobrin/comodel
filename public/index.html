@@ -109,7 +109,61 @@ button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .codemsg { font-size: 12px; padding: 0 14px 10px; min-height: 1.4em; color: var(--muted); }
 .codemsg.err { color: var(--danger); }
 .codemsg.ok { color: var(--accent); }
-@media (min-width: 701px) { body.code-open .zoombar { right: calc(min(420px, 40vw) + 16px); } }
+@media (min-width: 701px) { body.code-open .zoombar, body.comments-open .zoombar { right: calc(min(420px, 40vw) + 16px); } }
+/* comments panel (same place as the code panel) */
+.cbody { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.cpending { margin: 8px 14px 0; padding: 6px 10px; font-size: 12px; background: var(--accent-soft); border-radius: 6px; border: 0; color: var(--ink); text-align: left; cursor: pointer; }
+.cempty { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 4px 0; }
+.cgroup { align-self: flex-start; border: 0; background: transparent; font: 600 12px var(--font-mono); color: var(--muted); padding: 6px 0 0; cursor: pointer; letter-spacing: .02em; }
+.cgroup:hover { color: var(--accent); }
+.cfocus { margin: 0; font: 600 16px var(--font-display); }
+.csec { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-top: 4px; }
+.cthread { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.cthread.resolved { opacity: .7; background: var(--bg); }
+.cthread.hot { border-color: var(--accent); }
+.ctop { display: flex; align-items: center; gap: 8px; }
+.ctop small { color: var(--muted); font-size: 11.5px; }
+.ctop .clink:last-child { margin-left: auto; }
+.cwhere { border: 0; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 2px 9px; font: 500 11.5px var(--font-mono); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.citem + .citem { border-top: 1px solid var(--line); padding-top: 8px; }
+.chead { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.chead small { color: var(--muted); font-size: 11.5px; }
+.chead .cmenu { margin-left: auto; display: flex; gap: 2px; }
+.cav { width: 22px; height: 22px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 9.5px; font-weight: 600; flex: none; }
+.ctext { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.mention { color: var(--accent); font-weight: 600; }
+.mention.me { background: var(--accent-soft); border-radius: 4px; padding: 0 2px; }
+.clink { border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 4px; align-self: flex-start; }
+.clink:hover { background: var(--accent-soft); }
+.clink.danger { color: var(--danger); }
+.ccomp { display: flex; flex-direction: column; gap: 6px; position: relative; }
+.ccomp textarea, .cnote textarea { width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; padding: 8px 10px; min-height: 38px; }
+.ccomp textarea:focus, .cnote textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.cacts { display: flex; gap: 6px; justify-content: flex-end; }
+.ctarget { align-self: flex-start; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; }
+.mbox { position: absolute; left: 8px; top: 100%; z-index: 5; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; min-width: 160px; }
+.mopt { padding: 5px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.mopt.on, .mopt:hover { background: var(--accent-soft); }
+.cnotes { display: flex; flex-direction: column; gap: 6px; }
+.cnote { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.cnote-ro { color: var(--ink); font-size: 13px; white-space: pre-wrap; }
+.ccols summary { cursor: pointer; font-size: 12.5px; color: var(--accent); padding: 2px 0; }
+.ccols[open] summary { margin-bottom: 6px; }
+.ccols .cnote + .cnote { margin-top: 6px; }
+#commentsBtn { position: relative; }
+#commentsBtn .ccount { font: 600 10.5px var(--font-mono); color: var(--accent); margin-left: 4px; }
+#commentsBtn.mentioned::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
+/* on the canvas: quiet hints only */
+.tnote { padding: 4px 12px 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); font-style: italic; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; cursor: pointer; }
+.row input.hasnote { text-decoration: underline dotted color-mix(in srgb, var(--muted) 70%, transparent); text-underline-offset: 3px; }
+.cbadge { position: absolute; top: -9px; right: -9px; z-index: 2; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px 10px 10px 3px; border: 2px solid var(--surface); background: var(--accent); color: var(--surface); font: 600 10.5px var(--font-body); display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.cbadge:hover { filter: brightness(1.08); }
+.head .icon.cbtn { opacity: 0; transition: opacity .12s; font-size: 13px; }
+.card:hover .head .icon.cbtn, .head .icon.cbtn:focus-visible { opacity: 1; }
+@media (hover: none) { .head .icon.cbtn { opacity: .7; } }
+body.readonly .card .head .icon.cbtn { display: grid !important; }
+body.guest .head .icon.cbtn, body.nocomments .head .icon.cbtn, body.nocomments #commentsBtn { display: none !important; }
+.card.chot { outline: 2px solid var(--accent); outline-offset: 3px; transition: outline-color .3s; }
 @media (max-width: 700px) { .codepanel { position: fixed; inset: auto 0 0 0; width: auto; height: 60vh; border-left: 0; border-top: 1px solid var(--line); z-index: 6; } }
 .stage.panning { cursor: grabbing; user-select: none; }
 .sizer { position: relative; }
@@ -355,6 +409,7 @@ body.guest #canvasesBtn { display: none; }
   <button class="btn" id="shareBtn" hidden>Share</button>
   <span class="peoplewrap"><button class="people" id="people" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="peoplePop" title="Who's on this canvas"><span class="dot"></span><span class="peers" id="peopleAvatars"></span><span id="peopleText"></span></button>
     <div class="peoplepop" id="peoplePop" role="dialog" aria-label="People on this canvas" hidden><div class="pp-head">On this canvas now</div><div id="peopleList"></div></div></span>
+  <button class="btn" id="commentsBtn" aria-pressed="false" title="Comments and notes">Comments<span class="ccount" id="commentsCount"></span></button>
   <button class="btn" id="codeToggle" aria-pressed="false">Code</button>
   <button class="btn" id="importBtn" title="Import tables from SQL, DBML or Comodel code">Import</button>
   <button class="btn" id="exportSql" title="Export as SQL, DBML or Comodel code">Export</button>
@@ -378,6 +433,15 @@ body.guest #canvasesBtn { display: none; }
   </div>
   </div>
 </main>
+<aside class="codepanel" id="commentsPanel" hidden aria-label="Comments">
+  <div class="codehead">
+    <span class="codetitle">Comments</span>
+    <button class="clink" id="cResolvedBtn" type="button">Show resolved</button>
+    <button class="icon" id="cClose" title="Close" aria-label="Close comments">&#10005;</button>
+  </div>
+  <button class="cpending" id="cPending" type="button" hidden>New activity · Show</button>
+  <div class="cbody" id="cBody"></div>
+</aside>
 <aside class="codepanel" id="codePanel" hidden aria-label="Schema as code">
   <div class="codehead">
     <span class="codetitle">Schema code</span>
@@ -507,7 +571,7 @@ body.guest #canvasesBtn { display: none; }
   const $ = (id) => document.getElementById(id);
   const canvas = $("canvas"), world = $("world"), svg = $("links");
 
-  const state = { entities: {}, attrs: {}, links: {} };
+  const state = { entities: {}, attrs: {}, links: {}, comments: {} };
   const remoteDrag = {};      // entityId -> {x,y} from a friend currently dragging
   let localDrag = null;       // {id,x,y}
   let linkFrom = null, linkModeOn = false;
@@ -671,6 +735,8 @@ body.guest #canvasesBtn { display: none; }
       r.nl.title = required ? "Not null: must always have a value. Click to allow empty values." : "Can be empty (NULL). Click to make it required (NOT NULL).";
       r.nl.setAttribute("aria-label", "Not null");
       r.refWrap.hidden = !a.fk;
+      const colNote = String(a.note || "").trim();
+      r.name.classList.toggle("hasnote", !!colNote); r.name.title = colNote;
       if (a.fk && document.activeElement !== r.ref) fillRefOptions(r.ref, aid, a.ref);
     });
     // Key columns: tinted, joined by one bar when the key is composite.
@@ -688,6 +754,12 @@ body.guest #canvasesBtn { display: none; }
     pks.forEach((n) => c.keyPills.appendChild(el("span", "keypill", { textContent: n })));
     c.keyEditBtn.textContent = pks.length ? "Edit" : "Set";
     c.keybar.classList.toggle("none", !pks.length);
+    // notes and open comments
+    const noteText = String(ent.note || "").trim();
+    c.note.hidden = !noteText; c.note.textContent = noteText; c.note.title = noteText;
+    const nOpen = Object.values(state.comments || {}).filter((t) => !t.resolved && t.target && t.target.entity === id).length;
+    c.badge.hidden = !nOpen; c.badge.textContent = nOpen;
+    c.badge.title = nOpen + " open comment" + (nOpen === 1 ? "" : "s"); c.badge.setAttribute("aria-label", c.badge.title);
   }
 
   // Primary key editor: tick the columns that make up the key (one, or several for a composite key).
@@ -766,7 +838,16 @@ body.guest #canvasesBtn { display: none; }
     linkBtn.addEventListener("click", (e) => { e.stopPropagation(); startLink(id); });
     const delBtn = el("button", "icon del", { title: "Delete table", innerHTML: "&#10005;" });
     delBtn.addEventListener("click", (e) => { e.stopPropagation(); deleteEntity(id); });
-    head.append(name, linkBtn, delBtn);
+    const cBtn = el("button", "icon cbtn", { title: "Comment on this table", innerHTML: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>' });
+    cBtn.setAttribute("aria-label", "Comment on this table");
+    cBtn.addEventListener("click", (e) => { e.stopPropagation(); setCommentsOpen(true, id); });
+    cBtn.addEventListener("pointerdown", (e) => e.stopPropagation()); // not a drag
+    head.append(name, cBtn, linkBtn, delBtn);
+    const note = el("div", "tnote"); note.hidden = true;
+    note.addEventListener("click", () => setCommentsOpen(true, id));
+    const badge = el("button", "cbadge", { type: "button" }); badge.hidden = true;
+    badge.addEventListener("click", (e) => { e.stopPropagation(); setCommentsOpen(true, id); });
+    badge.addEventListener("pointerdown", (e) => e.stopPropagation());
     const keybar = el("div", "keybar");
     const keyLabel = el("span", "keylabel"), keyPills = el("span", "keypills");
     const keyEditBtn = el("button", "keyedit-btn", { textContent: "Edit", title: "Choose the primary key columns" });
@@ -775,7 +856,7 @@ body.guest #canvasesBtn { display: none; }
     const attrs = el("div", "attrs");
     const add = el("button", "add", { textContent: "+ column" });
     add.addEventListener("click", () => addAttr(id));
-    root.append(head, keybar, attrs, add);
+    root.append(head, note, keybar, attrs, add, badge);
     world.appendChild(root);
     // Clicking or tabbing into a table brings it to the front (until you work in another one).
     const front = () => { document.querySelectorAll(".card.front").forEach((x) => x !== root && x.classList.remove("front")); root.classList.add("front"); };
@@ -783,7 +864,7 @@ body.guest #canvasesBtn { display: none; }
     root.addEventListener("focusin", front);
     enableDrag(root, head, id);
     root.addEventListener("click", () => { if (linkModeOn && linkFrom && linkFrom !== id) finishLink(id); else if (linkModeOn && !linkFrom) startLink(id); });
-    return { root, name, keybar, keyLabel, keyPills, keyEditBtn, attrs, rows: {} };
+    return { root, name, note, badge, keybar, keyLabel, keyPills, keyEditBtn, attrs, rows: {} };
   }
 
   function buildRow(aid) {
@@ -1088,64 +1169,8 @@ body.guest #canvasesBtn { display: none; }
 
   // ---------- SQL export ----------
   function ident(s) { const v = String(s || "x").trim().replace(/[^A-Za-z0-9_]/g, "_"); return /^[0-9]/.test(v) ? "_" + v : v; }
-  function buildSql() {
-    const out = [];
-    const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", geography: "GEOGRAPHY(POINT, 4326)" }[t] || (t || "varchar").toUpperCase());
-    const ents = Object.entries(state.entities).sort((a, b) => (a[1].created || 0) - (b[1].created || 0));
-    const pksOf = (eid) => { const p = attrsOf(eid).filter(([, a]) => a.pk).map(([, a]) => a); return p.length ? p : [{ name: "id", type: "int" }]; };
-    // FK columns marked by hand, grouped per referenced table (so a composite FK becomes one constraint).
-    const manualFks = (eid) => {
-      const groups = {};
-      for (const [, a] of attrsOf(eid)) {
-        const r = a.fk && a.ref && state.attrs[a.ref]; if (!r || !state.entities[r.entity]) continue;
-        (groups[r.entity] = groups[r.entity] || []).push([a, r]);
-      }
-      return groups;
-    };
-    const auto = {}; const junctions = [];
-    for (const l of Object.values(state.links)) {
-      if (!state.entities[l.from] || !state.entities[l.to]) continue;
-      const kind = KINDS.includes(l.kind) ? l.kind : "1:N";
-      if (kind === "N:M") { junctions.push([l.from, l.to]); continue; }
-      // The FK goes on the "N" (many) side; for 1:1 on the second table, with UNIQUE.
-      const child = kind === "N:1" ? l.from : l.to, parent = kind === "N:1" ? l.to : l.from;
-      if (manualFks(child)[parent]) continue; // already has a hand-made FK to that table
-      (auto[child] = auto[child] || []).push({ parent, unique: kind === "1:1" });
-    }
-    for (const [eid, e] of ents) {
-      const cols = attrsOf(eid).map(([, a]) => "  " + ident(a.name) + " " + sqlType(a.type) + (a.pk || a.notnull ? " NOT NULL" : ""));
-      const pks = attrsOf(eid).filter(([, a]) => a.pk).map(([, a]) => ident(a.name));
-      const cons = [];
-      if (pks.length) cons.push("  PRIMARY KEY (" + pks.join(", ") + ")");
-      for (const [pid, pairs] of Object.entries(manualFks(eid))) {
-        const T = ident(state.entities[pid].name);
-        // One combined constraint only when the columns together cover the target's composite key (each key column once).
-        const targetPks = attrsOf(pid).filter(([, a]) => a.pk).map(([id2]) => id2);
-        const refIds = pairs.map(([, r]) => Object.keys(state.attrs).find((k) => state.attrs[k] === r));
-        const composite = pairs.length > 1 && targetPks.length === pairs.length && new Set(refIds).size === pairs.length && refIds.every((r) => targetPks.includes(r));
-        if (composite) cons.push("  FOREIGN KEY (" + pairs.map(([a]) => ident(a.name)).join(", ") + ") REFERENCES " + T + "(" + pairs.map(([, r]) => ident(r.name)).join(", ") + ")");
-        else pairs.forEach(([a, r]) => cons.push("  FOREIGN KEY (" + ident(a.name) + ") REFERENCES " + T + "(" + ident(r.name) + ")"));
-      }
-      (auto[eid] || []).forEach(({ parent, unique }) => {
-        const P = state.entities[parent], keys = pksOf(parent);
-        const names = keys.map((k) => ident(P.name) + "_" + ident(k.name));
-        keys.forEach((k, i) => cols.push("  " + names[i] + " " + sqlType(k.type)));
-        cons.push("  FOREIGN KEY (" + names.join(", ") + ") REFERENCES " + ident(P.name) + "(" + keys.map((k) => ident(k.name)).join(", ") + ")");
-        if (unique) cons.push("  UNIQUE (" + names.join(", ") + ")");
-      });
-      out.push("CREATE TABLE " + ident(e.name) + " (\n" + cols.concat(cons).join(",\n") + "\n);");
-    }
-    for (const [a, b] of junctions) {
-      const A = state.entities[a], B = state.entities[b], ka = pksOf(a), kb = pksOf(b);
-      const na = ka.map((k) => ident(A.name) + "_" + ident(k.name)), nb = kb.map((k) => ident(B.name) + "_" + ident(k.name));
-      const lines = ka.map((k, i) => "  " + na[i] + " " + sqlType(k.type) + " NOT NULL").concat(kb.map((k, i) => "  " + nb[i] + " " + sqlType(k.type) + " NOT NULL"));
-      lines.push("  PRIMARY KEY (" + na.concat(nb).join(", ") + ")");
-      lines.push("  FOREIGN KEY (" + na.join(", ") + ") REFERENCES " + ident(A.name) + "(" + ka.map((k) => ident(k.name)).join(", ") + ")");
-      lines.push("  FOREIGN KEY (" + nb.join(", ") + ") REFERENCES " + ident(B.name) + "(" + kb.map((k) => ident(k.name)).join(", ") + ")");
-      out.push("CREATE TABLE " + ident(A.name) + "_" + ident(B.name) + " (\n" + lines.join(",\n") + "\n);");
-    }
-    return out.join("\n\n") || "-- Add a table first";
-  }
+  // SQL export: the shared builder (public/schema-code.js), the same one the server and migrations use.
+  function buildSql() { return window.ComodelSchema.buildSql(state); }
 
   // ---------- zoom and pan (per viewer; not shared) ----------
   const stage = $("stage"), sizer = $("sizer");
@@ -1519,6 +1544,7 @@ body.guest #canvasesBtn { display: none; }
   }
   function setCodeOpen(open) {
     codeOpen = open;
+    if (open && commentsOpen) setCommentsOpen(false);
     $("codePanel").hidden = !open;
     document.body.classList.toggle("code-open", open);
     $("codeToggle").classList.toggle("on", open);
@@ -1809,6 +1835,240 @@ body.guest #canvasesBtn { display: none; }
     verMsg(""); $("verCompare").hidden = true; $("verDlg").showModal(); loadVersions();
   });
   $("verClose").addEventListener("click", () => $("verDlg").close());
+  // ---------- comments (Google Docs style) and notes ----------
+  // Threads live in state.comments and only change through "comment" messages (the server checks who may do what).
+  // On the canvas: a small count badge on a table's corner, a quiet note line under its name, dotted column names
+  // with notes. Everything else is in the side panel.
+  var commentsOpen = false; // (var: the code panel can open at startup, before this line runs)
+  let cFocus = null, cShowResolved = false, myId = null, members = [], membersFor = null, colNotesOpen = false;
+  const commentsSeenKey = () => "schemaboard.mentions." + (BOARD || "main"); // (BOARD is set further down the page)
+  const cAgo = (iso) => { const s = (Date.now() - new Date(iso)) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min"; if (s < 86400) return Math.round(s / 3600) + " h"; return new Date(iso).toLocaleDateString(); };
+  const threads = () => Object.entries(state.comments || {}).map(([id, t]) => ({ id, ...t }));
+  const openCount = (eid) => threads().filter((t) => !t.resolved && t.target && t.target.entity === eid).length;
+  const tableName = (eid) => (state.entities[eid] && state.entities[eid].name) || "(deleted table)";
+  const colName = (aid) => (state.attrs[aid] && state.attrs[aid].name) || "(deleted column)";
+  const canComment = () => SBAuth.enabled && !!myId;
+  function sendComment(obj) { if (!ws || ws.readyState !== 1) return toast("Not connected. Try again in a moment."); ws.send(JSON.stringify({ type: "comment", ...obj })); }
+
+  // mentions: "@Name" picks someone on the canvas; the ids go with the comment
+  async function loadMembers() {
+    if (membersFor === (BOARD || "main") || !SBAuth.enabled) return;
+    try { const r = await SBAuth.authFetch("/api/boards/" + encodeURIComponent(BOARD || "main") + "/members"); const j = await r.json(); if (r.ok) { members = j.members || []; membersFor = BOARD || "main"; } } catch (e) {}
+  }
+  const mentionIds = (text) => members.filter((m) => text.includes("@" + m.name)).map((m) => m.id);
+  function richText(node, text) { // text with @mentions highlighted (no HTML from comments is ever inserted)
+    const names = members.map((m) => m.name).filter(Boolean).sort((a, b) => b.length - a.length);
+    let rest = String(text || "");
+    while (rest) {
+      let at = -1, who = null;
+      for (const n of names) { const i = rest.indexOf("@" + n); if (i >= 0 && (at < 0 || i < at)) { at = i; who = n; } }
+      if (at < 0) { node.appendChild(document.createTextNode(rest)); break; }
+      if (at) node.appendChild(document.createTextNode(rest.slice(0, at)));
+      node.appendChild(el("span", "mention" + (members.some((m) => m.name === who && m.id === myId) ? " me" : ""), { textContent: "@" + who }));
+      rest = rest.slice(at + who.length + 1);
+    }
+  }
+  function mentionBox(ta) { // a small list of people under a textarea while typing "@na…"
+    const box = el("div", "mbox"); box.hidden = true;
+    let pick = 0, matches = [];
+    const word = () => { const m = ta.value.slice(0, ta.selectionStart).match(/@([^\s@]{0,30})$/); return m ? m[1] : null; };
+    const show = () => {
+      const w = word();
+      matches = w === null ? [] : members.filter((m) => m.name.toLowerCase().startsWith(w.toLowerCase())).slice(0, 6);
+      box.textContent = ""; box.hidden = !matches.length; pick = Math.min(pick, matches.length - 1);
+      matches.forEach((m, i) => { const o = el("div", "mopt" + (i === pick ? " on" : ""), { textContent: m.name }); o.addEventListener("pointerdown", (e) => { e.preventDefault(); choose(m); }); box.appendChild(o); });
+    };
+    const choose = (m) => {
+      const pos = ta.selectionStart, before = ta.value.slice(0, pos).replace(/@([^\s@]{0,30})$/, "@" + m.name + " ");
+      ta.value = before + ta.value.slice(pos); ta.selectionStart = ta.selectionEnd = before.length; box.hidden = true; ta.focus();
+    };
+    ta.addEventListener("input", show);
+    ta.addEventListener("keydown", (e) => {
+      if (box.hidden) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick = (pick + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length; show(); }
+      else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); choose(matches[pick]); }
+      else if (e.key === "Escape") { e.stopPropagation(); box.hidden = true; }
+    });
+    ta.addEventListener("blur", () => setTimeout(() => { box.hidden = true; }, 150));
+    return box;
+  }
+  function composer(placeholder, label, onSend, initial) {
+    const wrap = el("div", "ccomp");
+    const ta = el("textarea", "", { placeholder, value: initial || "", rows: 2 });
+    ta.setAttribute("aria-label", placeholder);
+    const send = el("button", "btn primary", { type: "button", textContent: label });
+    const go = () => { const text = ta.value.trim(); if (!text) return ta.focus(); onSend(text, mentionIds(text)); ta.value = ""; ta.blur(); };
+    send.addEventListener("click", go);
+    ta.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); go(); } });
+    wrap.append(ta, mentionBox(ta), el("div", "cacts")); wrap.lastChild.appendChild(send);
+    return { wrap, ta, send };
+  }
+  function avatarOf(p) {
+    const a = el("span", "cav", { textContent: String((p && p.name) || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() });
+    a.style.background = /^#[0-9a-fA-F]{6}$/.test((p && p.color) || "") ? p.color : "#0d7480";
+    return a;
+  }
+  // one comment (the thread's first one, or a reply)
+  function commentItem(t, item, isReply) {
+    const box = el("div", "citem");
+    const head = el("div", "chead");
+    head.append(avatarOf(item.author), el("b", "", { textContent: item.author.name || "Someone" }), el("small", "", { textContent: cAgo(item.at) + (item.edited ? " · edited" : "") }));
+    const body = el("div", "ctext"); richText(body, item.text);
+    box.append(head, body);
+    const mine = item.author.id === myId;
+    if (mine || myRole === "admin") {
+      const acts = el("span", "cmenu");
+      if (mine) {
+        const ed = el("button", "clink", { type: "button", textContent: "Edit" });
+        ed.addEventListener("click", () => {
+          const c = composer("Edit your comment", "Save", (text, mentions) => sendComment({ action: "edit", id: t.id, reply: isReply ? item.id : undefined, text, mentions }), item.text);
+          const cancel = el("button", "btn", { type: "button", textContent: "Cancel" }); cancel.addEventListener("click", () => renderComments(true));
+          c.wrap.lastChild.prepend(cancel); body.replaceWith(c.wrap); acts.remove(); c.ta.focus();
+        });
+        acts.appendChild(ed);
+      }
+      const del = el("button", "clink danger", { type: "button", textContent: "Delete" });
+      del.addEventListener("click", () => {
+        if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Delete? Click again"; return; }
+        sendComment({ action: "delete", id: t.id, reply: isReply ? item.id : undefined });
+      });
+      acts.appendChild(del);
+      head.appendChild(acts);
+    }
+    return box;
+  }
+  function threadCard(t) {
+    const card = el("div", "cthread" + (t.resolved ? " resolved" : "") + (cHot === t.id ? " hot" : ""));
+    const where = el("button", "cwhere", { type: "button", textContent: tableName(t.target.entity) + (t.target.attr ? "." + colName(t.target.attr) : "") });
+    where.title = "Show it on the canvas";
+    where.addEventListener("click", () => showOnCanvas(t));
+    const top = el("div", "ctop"); top.appendChild(where);
+    if (t.resolved) top.appendChild(el("small", "", { textContent: "Resolved" + (t.resolvedBy ? " by " + t.resolvedBy.name : "") }));
+    if (canComment() && (canEdit() || t.author.id === myId)) {
+      const rb = el("button", "clink", { type: "button", textContent: t.resolved ? "Reopen" : "Resolve" });
+      rb.title = t.resolved ? "Open this discussion again" : "Mark as done (hides it from the list)";
+      rb.addEventListener("click", () => sendComment({ action: t.resolved ? "reopen" : "resolve", id: t.id }));
+      top.appendChild(rb);
+    }
+    card.append(top, commentItem(t, t, false));
+    for (const r of t.replies || []) card.appendChild(commentItem(t, r, true));
+    if (canComment()) {
+      const replyBtn = el("button", "clink", { type: "button", textContent: "Reply" });
+      replyBtn.addEventListener("click", () => {
+        const c = composer("Reply… (@ to mention)", "Reply", (text, mentions) => sendComment({ action: "reply", id: t.id, text, mentions }));
+        replyBtn.replaceWith(c.wrap); c.ta.focus();
+      });
+      card.appendChild(replyBtn);
+    }
+    return card;
+  }
+  let cHot = null, cHotTimer = null;
+  function showOnCanvas(t) {
+    const c = cards[t.target.entity];
+    if (!c) return toast("That table was deleted.");
+    cHot = t.id; clearTimeout(cHotTimer);
+    c.root.classList.add("chot");
+    const row = t.target.attr && c.rows[t.target.attr] && c.rows[t.target.attr].row;
+    if (row) row.classList.add("hot");
+    (row || c.root).scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    cHotTimer = setTimeout(() => { c.root.classList.remove("chot"); if (row) row.classList.remove("hot"); cHot = null; }, 2200);
+  }
+  function notesSection(eid) {
+    const ent = state.entities[eid]; if (!ent) return null;
+    const sec = el("div", "cnotes");
+    sec.appendChild(el("div", "csec", { textContent: "Notes" }));
+    const editable = canEdit();
+    const mk = (label, value, save) => {
+      const lab = el("label", "cnote"); lab.appendChild(el("span", "", { textContent: label }));
+      if (!editable) { lab.appendChild(el("div", "cnote-ro", { textContent: value || "—" })); return lab; }
+      const inp = el("textarea", "cnote-in", { value: value || "", rows: 1, placeholder: "Why it's there, what it holds…" });
+      inp.maxLength = 500;
+      inp.addEventListener("change", () => save(inp.value.trim()));
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); inp.blur(); } });
+      lab.appendChild(inp); return lab;
+    };
+    sec.appendChild(mk("Table " + (ent.name || ""), ent.note, (v) => patch("entities", eid, { note: v })));
+    const cols = attrsOf(eid);
+    const det = el("details", "ccols"); det.open = colNotesOpen; // collapsed unless you opened it
+    det.addEventListener("toggle", () => { colNotesOpen = det.open; });
+    det.appendChild(el("summary", "", { textContent: "Column notes (" + cols.filter(([, a]) => (a.note || "").trim()).length + ")" }));
+    for (const [aid, a] of cols) det.appendChild(mk(a.name || "column", a.note, (v) => patch("attrs", aid, { note: v })));
+    sec.appendChild(det);
+    return sec;
+  }
+  // Never redraw under someone typing: wait, show "New activity", and catch up when they're done.
+  let cPending = false;
+  function typingInPanel() {
+    const body = $("cBody");
+    return !!body.querySelector("textarea:focus") || [...body.querySelectorAll("textarea:not(.cnote-in)")].some((t) => t.value.trim());
+  }
+  $("cBody").addEventListener("focusout", () => setTimeout(() => { if (cPending && !typingInPanel()) renderComments(true); }, 200));
+  $("cPending").addEventListener("click", () => renderComments(true));
+  function renderComments(force) {
+    if (!commentsOpen) return;
+    if (force !== true && typingInPanel()) { cPending = true; $("cPending").hidden = false; return; }
+    cPending = false; $("cPending").hidden = true;
+    const body = $("cBody"); const keep = body.scrollTop; body.textContent = "";
+    const all = threads().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const shown = all.filter((t) => cShowResolved || !t.resolved);
+    $("cResolvedBtn").textContent = cShowResolved ? "Hide resolved" : "Show resolved (" + all.filter((t) => t.resolved).length + ")";
+    if (cFocus && state.entities[cFocus]) {
+      const back = el("button", "clink", { type: "button", textContent: "← All comments" });
+      back.addEventListener("click", () => { cFocus = null; renderComments(true); });
+      body.append(back, el("h4", "cfocus", { textContent: tableName(cFocus) }));
+      const notes = notesSection(cFocus); if (notes) body.appendChild(notes);
+      body.appendChild(el("div", "csec", { textContent: "Comments" }));
+      if (canComment()) {
+        const target = el("select", "ctarget"); target.setAttribute("aria-label", "Comment on");
+        target.appendChild(el("option", "", { value: "", textContent: "Whole table" }));
+        for (const [aid, a] of attrsOf(cFocus)) target.appendChild(el("option", "", { value: aid, textContent: "Column " + (a.name || "") }));
+        const eid = cFocus;
+        const c = composer("Add a comment… (@ to mention)", "Comment", (text, mentions) => sendComment({ action: "add", entity: eid, attr: target.value || undefined, text, mentions }));
+        c.wrap.prepend(target); body.appendChild(c.wrap);
+      }
+      const mineHere = shown.filter((t) => t.target.entity === cFocus);
+      if (!mineHere.length) body.appendChild(el("p", "cempty", { textContent: "No comments on this table yet." }));
+      mineHere.forEach((t) => body.appendChild(threadCard(t)));
+    } else {
+      if (!shown.length) body.appendChild(el("p", "cempty", { textContent: all.length ? "No open comments. Everything's resolved." : (canComment() ? "No comments yet. Hover a table and click the speech bubble in its header to start one." : "No comments yet.") }));
+      const groups = {};
+      for (const t of shown) (groups[t.target.entity] = groups[t.target.entity] || []).push(t);
+      for (const [eid, list] of Object.entries(groups)) {
+        const h = el("button", "cgroup", { type: "button", textContent: tableName(eid) });
+        h.title = "Open this table's notes and comments";
+        h.addEventListener("click", () => { cFocus = eid; renderComments(true); });
+        body.appendChild(h);
+        list.forEach((t) => body.appendChild(threadCard(t)));
+      }
+    }
+    body.scrollTop = keep;
+  }
+  // a dot on the Comments button when someone mentioned you after you last looked
+  function updateMentionDot() {
+    let seen = ""; try { seen = localStorage.getItem(commentsSeenKey()) || ""; } catch (e) {}
+    const fresh = myId && threads().some((t) => [t, ...(t.replies || [])].some((i) => (i.mentions || []).includes(myId) && i.author.id !== myId && String(i.at) > seen));
+    $("commentsBtn").classList.toggle("mentioned", !!fresh);
+    const open = threads().filter((t) => !t.resolved).length;
+    $("commentsCount").textContent = open ? String(open) : "";
+  }
+  function setCommentsOpen(open, focus) {
+    commentsOpen = open;
+    if (open && codeOpen) setCodeOpen(false);
+    $("commentsPanel").hidden = !open;
+    document.body.classList.toggle("comments-open", open);
+    $("commentsBtn").setAttribute("aria-pressed", String(open)); $("commentsBtn").classList.toggle("on", open);
+    if (focus !== undefined) cFocus = focus;
+    if (open) {
+      try { localStorage.setItem(commentsSeenKey(), new Date().toISOString()); } catch (e) {}
+      updateMentionDot();
+      loadMembers().then(() => renderComments());
+      renderComments(true);
+    }
+  }
+  $("commentsBtn").addEventListener("click", () => setCommentsOpen(!commentsOpen, commentsOpen ? undefined : null));
+  $("cClose").addEventListener("click", () => setCommentsOpen(false));
+  $("cResolvedBtn").addEventListener("click", () => { cShowResolved = !cShowResolved; renderComments(true); });
+  function commentsChanged() { updateMentionDot(); if (commentsOpen) renderComments(); }
   render();
 
   // ---------- which canvas: /b/<id>, or the main canvas at / ----------
@@ -2116,6 +2376,7 @@ body.guest #canvasesBtn { display: none; }
       if (msg.type === "cursor") { showCursor(msg); return; }
       if (msg.type === "focus") { setFocus(msg); return; }
       if (msg.type === "gone") { forgetPresence(msg.sid); return; }
+      if (msg.type === "comment_error") { toast(msg.message || "Couldn't save the comment."); return; }
       if (msg.type === "versions_changed") { if ($("verDlg").open) loadVersions(); return; }
       if (msg.type === "auth_failed") { boardMissing = true; location.replace("/login?next=" + encodeURIComponent(location.pathname)); return; }
       if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed", msg.guest); return; }
@@ -2140,7 +2401,8 @@ body.guest #canvasesBtn { display: none; }
         forgetPresence(); // (re)joined: start with a clean slate
         if (msg.board) showBoardName(msg.board.name);
         applyRole(msg.role || "admin");
-        state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {};
+        state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {}; state.comments = msg.state.comments || {};
+        commentsChanged();
         render();
         if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema
         if (codeOpen && !codeDirty) { codeShown = ""; $("codeText").value = ""; codeBoardChanged(); } // fill the code panel once the board is here
@@ -2148,6 +2410,7 @@ body.guest #canvasesBtn { display: none; }
         markActive(msg.by);
         if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
+        if (msg.col === "comments") commentsChanged();
         scheduleRender(); // many changes at once (an import, an AI edit) redraw once
       } else if (msg.type === "drag") {
         markActive(msg.by);
@@ -2311,7 +2574,8 @@ body.guest #canvasesBtn { display: none; }
   // profile arrives; guests get a Sign in button instead.
   SBAuth.session.then(() => connect());
   SBAuth.profileIfSignedIn().then((me) => {
-    if (!SBAuth.enabled) return;
+    if (!SBAuth.enabled) { document.body.classList.add("nocomments"); return; }
+    if (me && me.profile) { myId = me.profile.id; commentsChanged(); }
     if (!me) {
       document.body.classList.add("guest");
       const a = el("a", "btn primary", { textContent: "Sign in", href: loginUrl() });

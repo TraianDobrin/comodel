@@ -43,7 +43,7 @@ function splitTop(s, sep) {
   const out = []; let cur = "", depth = 0, q = null;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (q) { cur += ch; if (ch === q && s[i + 1] === q && q !== "]") { cur += s[++i]; } else if (ch === q) q = null; continue; }
+    if (q) { cur += ch; if (ch === "\\" && q !== "]" && i + 1 < s.length) { cur += s[++i]; } else if (ch === q && s[i + 1] === q && q !== "]") { cur += s[++i]; } else if (ch === q) q = null; continue; }
     if (ch === "'" || ch === '"' || ch === "`") { q = ch; cur += ch; continue; }
     if (ch === "[") { q = "]"; cur += ch; continue; }
     if (ch === "(" || ch === "{") depth++;
@@ -59,7 +59,7 @@ function inside(s, open, o = "(", c = ")") {
   let depth = 0, q = null;
   for (let i = open; i < s.length; i++) {
     const ch = s[i];
-    if (q) { if (ch === q) q = null; continue; }
+    if (q) { if (ch === "\\") i++; else if (ch === q) q = null; continue; } // \' inside a string isn't its end
     if (ch === "'" || ch === '"' || ch === "`") { q = ch; continue; }
     if (ch === o) depth++;
     else if (ch === c && --depth === 0) return { body: s.slice(open + 1, i), end: i };
@@ -227,6 +227,7 @@ function fromDbml(text) {
 function toCode(tables) {
   return tables.map((t) => t.name + " {\n" + t.cols.map((c) => "  " + c.name + " " + c.type + (c.pk ? " pk" : c.notnull ? " not null" : "") + (c.ref ? " > " + c.ref.table + "." + c.ref.col : "")).join("\n") + "\n}\n").join("\n");
 }
+const dq = (s) => "'" + String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\s*\n\s*/g, " ") + "'";
 function toDbml(tables) {
   return tables.map((t) => {
     const keys = t.cols.filter((c) => c.pk);
@@ -235,9 +236,11 @@ function toDbml(tables) {
       if (c.pk && keys.length === 1) set.push("pk");
       if (c.notnull) set.push("not null");
       if (c.ref) set.push("ref: > " + c.ref.table + "." + c.ref.col);
+      if (c.note) set.push("note: " + dq(c.note));
       return "  " + c.name + " " + c.type + (set.length ? " [" + set.join(", ") + "]" : "");
     });
     if (keys.length > 1) lines.push("", "  indexes {", "    (" + keys.map((c) => c.name).join(", ") + ") [pk]", "  }");
+    if (t.note) lines.push("", "  Note: " + dq(t.note));
     return "Table " + t.name + " {\n" + lines.join("\n") + "\n}\n";
   }).join("\n");
 }

@@ -137,63 +137,6 @@ function planCode(st, tables, opts = {}) {
   return { ops, added, changed, removed };
 }
 
-function ident(s) { const v = String(s || "x").trim().replace(/[^A-Za-z0-9_]/g, "_"); return /^[0-9]/.test(v) ? "_" + v : v; }
-function buildSql(st) {
-  const out = [];
-  const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", geography: "GEOGRAPHY(POINT, 4326)" }[t] || (t || "varchar").toUpperCase());
-  const ents = tablesInOrder(st);
-  const pksOf = (eid) => { const p = attrsOf(st, eid).filter(([, a]) => a.pk).map(([, a]) => a); return p.length ? p : [{ name: "id", type: "int" }]; };
-  const manualFks = (eid) => {
-    const groups = {};
-    for (const [, a] of attrsOf(st, eid)) {
-      const r = a.fk && a.ref && st.attrs[a.ref]; if (!r || !st.entities[r.entity]) continue;
-      (groups[r.entity] = groups[r.entity] || []).push([a, r]);
-    }
-    return groups;
-  };
-  const auto = {}; const junctions = [];
-  for (const l of Object.values(st.links || {})) {
-    if (!st.entities[l.from] || !st.entities[l.to]) continue;
-    const kind = KINDS.includes(l.kind) ? l.kind : "1:N";
-    if (kind === "N:M") { junctions.push([l.from, l.to]); continue; }
-    const child = kind === "N:1" ? l.from : l.to, parent = kind === "N:1" ? l.to : l.from;
-    if (manualFks(child)[parent]) continue;
-    (auto[child] = auto[child] || []).push({ parent, unique: kind === "1:1" });
-  }
-  for (const [eid, e] of ents) {
-    const cols = attrsOf(st, eid).map(([, a]) => "  " + ident(a.name) + " " + sqlType(a.type) + (a.pk || a.notnull ? " NOT NULL" : ""));
-    const pks = attrsOf(st, eid).filter(([, a]) => a.pk).map(([, a]) => ident(a.name));
-    const cons = [];
-    if (pks.length) cons.push("  PRIMARY KEY (" + pks.join(", ") + ")");
-    for (const [pid, pairs] of Object.entries(manualFks(eid))) {
-      const T = ident(st.entities[pid].name);
-      const targetPks = attrsOf(st, pid).filter(([, a]) => a.pk).map(([id2]) => id2);
-      const refIds = pairs.map(([, r]) => Object.keys(st.attrs).find((k) => st.attrs[k] === r));
-      const composite = pairs.length > 1 && targetPks.length === pairs.length && new Set(refIds).size === pairs.length && refIds.every((r) => targetPks.includes(r));
-      if (composite) cons.push("  FOREIGN KEY (" + pairs.map(([a]) => ident(a.name)).join(", ") + ") REFERENCES " + T + "(" + pairs.map(([, r]) => ident(r.name)).join(", ") + ")");
-      else pairs.forEach(([a, r]) => cons.push("  FOREIGN KEY (" + ident(a.name) + ") REFERENCES " + T + "(" + ident(r.name) + ")"));
-    }
-    (auto[eid] || []).forEach(({ parent, unique }) => {
-      const P = st.entities[parent], keys = pksOf(parent);
-      const names = keys.map((k) => ident(P.name) + "_" + ident(k.name));
-      keys.forEach((k, i) => cols.push("  " + names[i] + " " + sqlType(k.type)));
-      cons.push("  FOREIGN KEY (" + names.join(", ") + ") REFERENCES " + ident(P.name) + "(" + keys.map((k) => ident(k.name)).join(", ") + ")");
-      if (unique) cons.push("  UNIQUE (" + names.join(", ") + ")");
-    });
-    out.push("CREATE TABLE " + ident(e.name) + " (\n" + cols.concat(cons).join(",\n") + "\n);");
-  }
-  for (const [a, b] of junctions) {
-    const A = st.entities[a], B = st.entities[b], ka = pksOf(a), kb = pksOf(b);
-    const na = ka.map((k) => ident(A.name) + "_" + ident(k.name)), nb = kb.map((k) => ident(B.name) + "_" + ident(k.name));
-    const lines = ka.map((k, i) => "  " + na[i] + " " + sqlType(k.type) + " NOT NULL").concat(kb.map((k, i) => "  " + nb[i] + " " + sqlType(k.type) + " NOT NULL"));
-    lines.push("  PRIMARY KEY (" + na.concat(nb).join(", ") + ")");
-    lines.push("  FOREIGN KEY (" + na.join(", ") + ") REFERENCES " + ident(A.name) + "(" + ka.map((k) => ident(k.name)).join(", ") + ")");
-    lines.push("  FOREIGN KEY (" + nb.join(", ") + ") REFERENCES " + ident(B.name) + "(" + kb.map((k) => ident(k.name)).join(", ") + ")");
-    out.push("CREATE TABLE " + ident(A.name) + "_" + ident(B.name) + " (\n" + lines.join(",\n") + "\n);");
-  }
-  return out.join("\n\n") || "-- Add a table first";
-}
-
 // Merge: check that each foreign key in the code points at a table/column in the code or already on the canvas.
 function checkRefs(st, tables) {
   const names = {}; for (const e of Object.values(st.entities || {})) names[e.name] = (names[e.name] || 0) + 1;
@@ -207,85 +150,237 @@ function checkRefs(st, tables) {
   }
 }
 
-// Migration SQL (PostgreSQL) that turns schema `a` into schema `b` (both lists of tables, as tablesOf returns),
-// plus a plain-language list of the changes. Tables and columns are matched by name, so a rename shows as
-// removed + added (the SQL says so). Constraint names follow PostgreSQL's defaults (users_pkey, posts_user_id_fkey).
+// ---------- SQL (PostgreSQL) ----------
+// Names: letters, digits and _; PostgreSQL's reserved words (order, user, table, …) are quoted.
+function ident(s) { const v = String(s || "x").trim().replace(/[^A-Za-z0-9_]/g, "_"); return /^[0-9]/.test(v) ? "_" + v : v; }
+const PG_RESERVED = new Set(("all analyse analyze and any array as asc asymmetric authorization binary both case cast check collate collation column " +
+  "concurrently constraint create cross current_catalog current_date current_role current_schema current_time current_timestamp current_user " +
+  "default deferrable desc distinct do else end except false fetch for foreign freeze from full grant group having ilike in initially inner " +
+  "intersect into is isnull join lateral leading left like limit localtime localtimestamp natural not notnull null offset on only or order " +
+  "outer overlaps placing primary references returning right select session_user similar some symmetric system_user table tablesample then " +
+  "to trailing true union unique user using variadic verbose when where window with").split(" "));
+const qi = (s) => { const v = ident(s); return PG_RESERVED.has(v.toLowerCase()) ? '"' + v + '"' : v; };
+const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", blob: "BYTEA", geography: "GEOGRAPHY(POINT, 4326)" }[t] || String(t || "varchar").toUpperCase());
+const sqlStr = (t) => "'" + String(t).trim().replace(/'/g, "''") + "'";
+// PostgreSQL's own way of naming constraints (users_pkey, posts_user_id_fkey, memories_user_id_pop_id_fkey), kept to
+// its 63-character limit, so the names in a migration match tables made from Comodel's SQL.
+function pgName(table, cols, suffix) {
+  let a = ident(table), b = cols.map(ident).join("_");
+  while ((a + (b ? "_" + b : "") + "_" + suffix).length > 63) { if (a.length >= b.length) a = a.slice(0, -1); else b = b.slice(0, -1); }
+  return a + (b ? "_" + b : "") + "_" + suffix;
+}
+// Foreign keys of a list of tables. Columns that together point at another table's whole (composite) key make ONE
+// constraint; every other foreign key column is its own constraint. A target that isn't that table's key needs a
+// UNIQUE constraint there (PostgreSQL insists), which `uniques` lists.
+function fkGroups(tables) {
+  const byName = Object.fromEntries(tables.map((t) => [t.name, t]));
+  const groups = [];
+  for (const t of tables) {
+    const byTarget = {};
+    for (const c of t.cols) if (c.ref && byName[c.ref.table] && byName[c.ref.table].cols.some((x) => x.name === c.ref.col)) (byTarget[c.ref.table] = byTarget[c.ref.table] || []).push(c);
+    for (const [target, cols] of Object.entries(byTarget)) {
+      const keys = byName[target].cols.filter((x) => x.pk).map((x) => x.name);
+      const refs = cols.map((c) => c.ref.col);
+      const composite = cols.length > 1 && keys.length === cols.length && new Set(refs).size === refs.length && refs.every((r) => keys.includes(r));
+      const sets = composite ? [cols] : cols.map((c) => [c]);
+      for (const set of sets) {
+        const order = composite ? keys : [set[0].ref.col]; // the target's key order
+        const cs = composite ? order.map((k) => set.find((c) => c.ref.col === k)) : set;
+        groups.push({ table: t.name, cols: cs.map((c) => c.name), refTable: target, refCols: order, name: pgName(t.name, cs.map((c) => c.name), "fkey") });
+      }
+    }
+  }
+  const sig = (g) => g.table + "(" + g.cols.join(",") + ")>" + g.refTable + "(" + g.refCols.join(",") + ")";
+  groups.forEach((g) => { g.sig = sig(g); });
+  const uniques = new Map();
+  for (const g of groups) {
+    const keys = byName[g.refTable].cols.filter((x) => x.pk).map((x) => x.name);
+    const isKey = keys.length === g.refCols.length && g.refCols.every((r) => keys.includes(r));
+    if (!isKey) { const u = { table: g.refTable, cols: g.refCols, name: pgName(g.refTable, g.refCols, "key") }; uniques.set(u.table + "(" + u.cols.join(",") + ")", u); }
+  }
+  return { groups, uniques };
+}
+// A foreign key needs comparable types on both ends (same type, int/bigint, or varchar/text).
+const FAMILY = { int: "int", bigint: "int", varchar: "str", text: "str" };
+const fkTypesMatch = (x, y) => x === y || (FAMILY[x] && FAMILY[x] === FAMILY[y]);
+function fkProblem(tables, g) {
+  const t = tables.find((x) => x.name === g.table), r = tables.find((x) => x.name === g.refTable);
+  for (let i = 0; i < g.cols.length; i++) {
+    const c = t.cols.find((x) => x.name === g.cols[i]), rc = r.cols.find((x) => x.name === g.refCols[i]);
+    if (c && rc && !fkTypesMatch(c.type, rc.type)) return `${g.table}.${c.name} is ${c.type} but ${g.refTable}.${rc.name} is ${rc.type}`;
+  }
+  return null;
+}
+// ALTER COLUMN ... TYPE: how to convert what's there, or NULL when PostgreSQL can't (uuid -> bigint, say).
+const NUM = ["int", "bigint", "decimal", "float"], TIME = ["date", "timestamp"], STR = ["varchar", "text"];
+function castUsing(col, from, to) {
+  const c = qi(col), T = sqlType(to);
+  if (STR.includes(to) || STR.includes(from)) return { expr: c + "::" + T };
+  if (NUM.includes(from) && NUM.includes(to)) return { expr: c + "::" + T };
+  if (TIME.includes(from) && TIME.includes(to)) return { expr: c + "::" + T };
+  if (from === "boolean" && (to === "int" || to === "bigint")) return { expr: c + "::int::" + T };
+  if ((from === "int" || from === "bigint") && to === "boolean") return { expr: c + "::int::boolean" };
+  return { expr: "NULL", lost: true };
+}
+const createTable = (t, uniqueCols) => {
+  const lines = t.cols.map((c) => "  " + qi(c.name) + " " + sqlType(c.type) + (c.pk || c.notnull ? " NOT NULL" : ""));
+  const keys = t.cols.filter((c) => c.pk).map((c) => qi(c.name));
+  if (keys.length) lines.push("  PRIMARY KEY (" + keys.join(", ") + ")");
+  for (const u of uniqueCols || []) lines.push("  UNIQUE (" + u.map(qi).join(", ") + ")");
+  return "CREATE TABLE " + qi(t.name) + " (\n" + lines.join(",\n") + "\n);";
+};
+const addFkSql = (g) => `ALTER TABLE ${qi(g.table)} ADD CONSTRAINT ${qi(g.name)} FOREIGN KEY (${g.cols.map(qi).join(", ")}) REFERENCES ${qi(g.refTable)}(${g.refCols.map(qi).join(", ")});`;
+const commentSql = (t) => [
+  ...(t.note ? ["COMMENT ON TABLE " + qi(t.name) + " IS " + sqlStr(t.note) + ";"] : []),
+  ...t.cols.filter((c) => c.note).map((c) => "COMMENT ON COLUMN " + qi(t.name) + "." + qi(c.name) + " IS " + sqlStr(c.note) + ";"),
+];
+
+// A canvas's tables as SQL tables: its own columns, plus what hand-drawn links stand for (a foreign key column for
+// 1:N / N:1 / 1:1, a table in between for N:M).
+function sqlTables(st) {
+  const tables = tablesOf(st).map((t) => ({ ...t, cols: t.cols.map((c) => ({ ...c })), uniqueSets: [] }));
+  const byId = {}; tablesInOrder(st).forEach(([eid], i) => { byId[eid] = tables[i]; });
+  const keysOf = (t) => { const k = t.cols.filter((c) => c.pk); return k.length ? k : [{ name: "id", type: "int" }]; };
+  const hasFk = (child, parent) => child.cols.some((c) => c.ref && c.ref.table === parent.name);
+  const extra = [];
+  for (const l of Object.values(st.links || {})) {
+    const A = byId[l.from], B = byId[l.to]; if (!A || !B) continue;
+    const kind = KINDS.includes(l.kind) ? l.kind : "1:N";
+    if (kind === "N:M") {
+      const ka = keysOf(A), kb = keysOf(B);
+      extra.push({ name: ident(A.name) + "_" + ident(B.name), cols: [
+        ...ka.map((k) => ({ name: ident(A.name) + "_" + ident(k.name), type: k.type, pk: true, ref: { table: A.name, col: k.name } })),
+        ...kb.map((k) => ({ name: ident(B.name) + "_" + ident(k.name), type: k.type, pk: true, ref: { table: B.name, col: k.name } })) ], uniqueSets: [] });
+      continue;
+    }
+    const child = kind === "N:1" ? A : B, parent = kind === "N:1" ? B : A;
+    if (hasFk(child, parent)) continue; // a hand-made foreign key already says it
+    const keys = keysOf(parent), names = keys.map((k) => ident(parent.name) + "_" + ident(k.name));
+    keys.forEach((k, i) => { if (!child.cols.some((c) => c.name === names[i])) child.cols.push({ name: names[i], type: k.type, ref: { table: parent.name, col: k.name } }); });
+    if (kind === "1:1") child.uniqueSets.push(names);
+  }
+  return tables.concat(extra);
+}
+
+// Export SQL: every table first, then the foreign keys, so the order of tables never matters (pg_dump does the same).
+function buildSql(st) {
+  const tables = sqlTables(st);
+  if (!tables.length) return "-- Add a table first";
+  const { groups, uniques } = fkGroups(tables);
+  const out = ["-- " + tables.length + " table" + (tables.length === 1 ? "" : "s") + ", for PostgreSQL. Foreign keys are added after all the tables exist."];
+  if (tables.some((t) => t.cols.some((c) => c.type === "geography"))) out.push("CREATE EXTENSION IF NOT EXISTS postgis; -- for geography columns (on Supabase: Database -> Extensions -> postgis)");
+  for (const t of tables) {
+    const uq = [...(t.uniqueSets || []), ...[...uniques.values()].filter((u) => u.table === t.name).map((u) => u.cols)];
+    const seen = new Set(), uqs = uq.filter((u) => { const k = u.join(","); if (seen.has(k)) return false; seen.add(k); return true; });
+    out.push(createTable(t, uqs));
+  }
+  const comments = tables.flatMap(commentSql);
+  if (comments.length) out.push(comments.join("\n"));
+  const fkLines = groups.map((g) => { const p = fkProblem(tables, g); return p ? "-- left out: " + p + " (PostgreSQL needs matching types; fix the types on the canvas)\n-- " + addFkSql(g) : addFkSql(g); });
+  if (fkLines.length) out.push(fkLines.join("\n"));
+  return out.join("\n\n") + "\n";
+}
+
+// Migration SQL (PostgreSQL) that turns schema `a` into schema `b` (lists of tables, as tablesOf returns), plus a
+// plain-language list of the changes. Tables and columns are matched by name, so a rename shows as removed + added.
+// Order: foreign keys that are in the way go first (any that touch a removed or changed table/column, or a changed
+// key), then keys, tables and columns change, then keys and foreign keys are added back, and removed tables go last.
 function migrationSql(a, b, labels = {}) {
-  const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", geography: "GEOGRAPHY(POINT, 4326)" }[t] || (t || "varchar").toUpperCase());
   const A = Object.fromEntries(a.map((t) => [t.name, t])), B = Object.fromEntries(b.map((t) => [t.name, t]));
   const changes = [];
-  const s = { dropFk: [], dropPk: [], create: [], columns: [], addPk: [], addFk: [], drop: [] };
-  const T = (n) => ident(n);
-  const fkName = (t, c) => ident(t + "_" + c + "_fkey");
-  const addFk = (t, c) => `ALTER TABLE ${T(t)} ADD CONSTRAINT ${fkName(t, c.name)} FOREIGN KEY (${ident(c.name)}) REFERENCES ${T(c.ref.table)}(${ident(c.ref.col)});`;
-  const dropFk = (t, c) => `ALTER TABLE ${T(t)} DROP CONSTRAINT ${fkName(t, c.name)};`;
   const nn = (c) => !!(c.pk || c.notnull);
+  const keysOf = (t) => t.cols.filter((c) => c.pk).map((c) => c.name);
+  const removedT = new Set(a.filter((t) => !B[t.name]).map((t) => t.name));
+  const keyChanged = new Set(b.filter((t) => A[t.name] && keysOf(A[t.name]).join(",") !== keysOf(t).join(",")).map((t) => t.name));
+  const touchedCol = new Set(); // "table.col" removed or with a new type
+  for (const tb of b) { const ta = A[tb.name]; if (!ta) continue;
+    for (const o of ta.cols) { const c = tb.cols.find((x) => x.name === o.name); if (!c || c.type !== o.type) touchedCol.add(tb.name + "." + o.name); } }
+  const fa = fkGroups(a), fb = fkGroups(b);
+  // foreign keys between mismatched types were left out of the SQL, so they don't exist to drop or keep
+  const aReal = fa.groups.filter((g) => !fkProblem(a, g));
+  const bSigs = new Set(fb.groups.map((g) => g.sig)), aSigs = new Set(aReal.map((g) => g.sig));
+  const inTheWay = (g) => removedT.has(g.table) || removedT.has(g.refTable) || keyChanged.has(g.refTable) || keyChanged.has(g.table)
+    || g.cols.some((c) => touchedCol.has(g.table + "." + c)) || g.refCols.some((c) => touchedCol.has(g.refTable + "." + c));
+  const dropFks = aReal.filter((g) => !bSigs.has(g.sig) || inTheWay(g));
+  const dropped = new Set(dropFks.map((g) => g.sig));
+  const addFks = fb.groups.filter((g) => !aSigs.has(g.sig) || dropped.has(g.sig));
+  const dropU = [...fa.uniques.entries()].filter(([k, u]) => !fb.uniques.has(k) || removedT.has(u.table) || keyChanged.has(u.table) || u.cols.some((c) => touchedCol.has(u.table + "." + c))).map(([, u]) => u);
+  const droppedU = new Set(dropU.map((u) => u.name));
+  const addU = [...fb.uniques.entries()].filter(([k, u]) => (!fa.uniques.has(k) || droppedU.has(u.name)) && !removedT.has(u.table)).map(([, u]) => u);
+  const s = { dropFk: dropFks.filter((g) => !removedT.has(g.table)).map((g) => `ALTER TABLE ${qi(g.table)} DROP CONSTRAINT ${qi(g.name)};`),
+    dropU: dropU.filter((u) => !removedT.has(u.table)).map((u) => `ALTER TABLE ${qi(u.table)} DROP CONSTRAINT ${qi(u.name)};`),
+    dropPk: [], create: [], columns: [], addPk: [], addU: [], addFk: [], comments: [], drop: [] };
+  // removed tables: their own foreign keys go first too, so they can be dropped in any order
+  for (const g of dropFks) if (removedT.has(g.table)) s.dropFk.push(`ALTER TABLE ${qi(g.table)} DROP CONSTRAINT ${qi(g.name)};`);
   for (const t of b) if (!A[t.name]) {
     changes.push({ kind: "add", text: `New table ${t.name} (${t.cols.length} column${t.cols.length === 1 ? "" : "s"})` });
-    const lines = t.cols.map((c) => "  " + ident(c.name) + " " + sqlType(c.type) + (nn(c) ? " NOT NULL" : ""));
-    const keys = t.cols.filter((c) => c.pk).map((c) => ident(c.name));
-    if (keys.length) lines.push("  PRIMARY KEY (" + keys.join(", ") + ")");
-    s.create.push("CREATE TABLE " + T(t.name) + " (\n" + lines.join(",\n") + "\n);");
-    for (const c of t.cols) if (c.ref) s.addFk.push(addFk(t.name, c));
+    s.create.push(createTable(t));
+    s.comments.push(...commentSql(t));
   }
-  for (const t of a) if (!B[t.name]) {
-    changes.push({ kind: "remove", text: `Removed table ${t.name}` });
-    s.drop.push("DROP TABLE " + T(t.name) + ";");
-  }
+  for (const t of a) if (!B[t.name]) { changes.push({ kind: "remove", text: `Removed table ${t.name}` }); s.drop.push("DROP TABLE " + qi(t.name) + ";"); }
   for (const tb of b) {
     const ta = A[tb.name]; if (!ta) continue;
+    const T = qi(tb.name);
     const CA = Object.fromEntries(ta.cols.map((c) => [c.name, c])), CB = Object.fromEntries(tb.cols.map((c) => [c.name, c]));
-    const ka = ta.cols.filter((c) => c.pk).map((c) => c.name), kb = tb.cols.filter((c) => c.pk).map((c) => c.name);
-    if (ka.join(",") !== kb.join(",")) {
+    const ka = keysOf(ta), kb = keysOf(tb);
+    if (keyChanged.has(tb.name)) {
       changes.push({ kind: "change", text: `${tb.name}: primary key ${ka.length ? "(" + ka.join(", ") + ")" : "none"} → ${kb.length ? "(" + kb.join(", ") + ")" : "none"}` });
-      if (ka.length) s.dropPk.push(`ALTER TABLE ${T(tb.name)} DROP CONSTRAINT ${ident(tb.name + "_pkey")};`);
-      if (kb.length) s.addPk.push(`ALTER TABLE ${T(tb.name)} ADD PRIMARY KEY (${kb.map(ident).join(", ")});`);
+      if (ka.length) s.dropPk.push(`ALTER TABLE ${T} DROP CONSTRAINT ${qi(pgName(tb.name, [], "pkey"))};`);
+      if (kb.length) s.addPk.push(`ALTER TABLE ${T} ADD PRIMARY KEY (${kb.map(qi).join(", ")});`);
     }
+    if ((ta.note || "") !== (tb.note || "")) s.comments.push("COMMENT ON TABLE " + T + " IS " + (tb.note ? sqlStr(tb.note) : "NULL") + ";");
     for (const c of tb.cols) {
       const o = CA[c.name];
       if (!o) {
         changes.push({ kind: "add", text: `${tb.name}: new column ${c.name} ${c.type}${nn(c) ? " (not null)" : ""}` });
-        s.columns.push(`ALTER TABLE ${T(tb.name)} ADD COLUMN ${ident(c.name)} ${sqlType(c.type)}${nn(c) ? " NOT NULL" : ""};` + (nn(c) ? " -- existing rows need a value: add a DEFAULT, or fill it in first" : ""));
-        if (c.ref) s.addFk.push(addFk(tb.name, c));
+        s.columns.push(`ALTER TABLE ${T} ADD COLUMN ${qi(c.name)} ${sqlType(c.type)}${nn(c) ? " NOT NULL" : ""};` + (nn(c) ? " -- existing rows need a value: add a DEFAULT, or fill it in first" : ""));
+        if (c.note) s.comments.push("COMMENT ON COLUMN " + T + "." + qi(c.name) + " IS " + sqlStr(c.note) + ";");
         continue;
       }
       if (o.type !== c.type) {
         changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${o.type} → ${c.type}` });
-        s.columns.push(`ALTER TABLE ${T(tb.name)} ALTER COLUMN ${ident(c.name)} TYPE ${sqlType(c.type)} USING ${ident(c.name)}::${sqlType(c.type)};`);
+        const cv = castUsing(c.name, o.type, c.type);
+        if (cv.lost) changes.push({ kind: "remove", text: `${tb.name}.${c.name}: ${o.type} can't be converted to ${c.type}; its values will be emptied` });
+        s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} TYPE ${sqlType(c.type)} USING ${cv.expr};` + (cv.lost ? ` -- PostgreSQL can't turn ${o.type} into ${c.type}: existing values are emptied. Write your own USING … to keep them.` : ""));
       }
       if (nn(o) !== nn(c) && !(c.pk && !o.pk)) { // becoming part of the key makes it NOT NULL anyway
         changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${nn(c) ? "now required (not null)" : "can now be empty"}` });
-        s.columns.push(`ALTER TABLE ${T(tb.name)} ALTER COLUMN ${ident(c.name)} ${nn(c) ? "SET" : "DROP"} NOT NULL;`);
+        s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} ${nn(c) ? "SET" : "DROP"} NOT NULL;`);
       }
       const ra = o.ref ? o.ref.table + "." + o.ref.col : "", rb = c.ref ? c.ref.table + "." + c.ref.col : "";
-      if (ra !== rb) {
-        changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${rb ? (ra ? "now points to " + rb : "new foreign key → " + rb) : "no longer points to " + ra}` });
-        if (o.ref) s.dropFk.push(dropFk(tb.name, o));
-        if (c.ref) s.addFk.push(addFk(tb.name, c));
-      }
+      if (ra !== rb) changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${rb ? (ra ? "now points to " + rb : "new foreign key → " + rb) : "no longer points to " + ra}` });
+      if ((o.note || "") !== (c.note || "")) s.comments.push("COMMENT ON COLUMN " + T + "." + qi(c.name) + " IS " + (c.note ? sqlStr(c.note) : "NULL") + ";");
     }
     for (const o of ta.cols) if (!CB[o.name]) {
       changes.push({ kind: "remove", text: `${tb.name}: removed column ${o.name}` });
-      s.columns.push(`ALTER TABLE ${T(tb.name)} DROP COLUMN ${ident(o.name)};`);
+      s.columns.push(`ALTER TABLE ${T} DROP COLUMN ${qi(o.name)};`);
     }
   }
-  if (!changes.length) return { sql: "-- No changes.\n", changes };
+  s.addU = addU.map((u) => `ALTER TABLE ${qi(u.table)} ADD CONSTRAINT ${qi(u.name)} UNIQUE (${u.cols.map(qi).join(", ")});`);
+  s.addFk = addFks.map((g) => { const p = fkProblem(b, g); return p ? "-- left out: " + p + " (PostgreSQL needs matching types; fix the types on the canvas)\n-- " + addFkSql(g) : addFkSql(g); });
+  const noteOnly = !changes.length && s.comments.length;
+  if (!changes.length && !noteOnly) return { sql: "-- No changes.\n", changes };
+  if (noteOnly) changes.push({ kind: "change", text: "Notes changed" });
   const head = [`-- Migration: "${labels.from || "before"}" → "${labels.to || "after"}" (PostgreSQL)`, "-- Review it before running it, and back up your data first."];
-  if (changes.some((c) => c.kind === "add" && /^New table/.test(c.text)) && changes.some((c) => /^Removed table/.test(c.text)))
+  if (changes.some((c) => /^New table/.test(c.text)) && changes.some((c) => /^Removed table/.test(c.text)))
     head.push("-- A renamed table shows up as removed + new. If you renamed one, use  ALTER TABLE old_name RENAME TO new_name;  instead.");
+  const needsPostgis = b.some((t) => t.cols.some((c) => c.type === "geography")) && !a.some((t) => t.cols.some((c) => c.type === "geography"));
   const part = (title, list) => (list.length ? ["", "-- " + title, ...list] : []);
   const sql = [...head,
-    ...part("Foreign keys that change", s.dropFk), ...part("Primary keys that change", s.dropPk),
+    ...(needsPostgis ? ["", "CREATE EXTENSION IF NOT EXISTS postgis; -- for geography columns (on Supabase: Database -> Extensions -> postgis)"] : []),
+    ...part("Foreign keys in the way of the changes (added back below if they still exist)", s.dropFk),
+    ...part("Unique constraints no longer needed", s.dropU), ...part("Primary keys that change", s.dropPk),
     ...part("New tables", s.create), ...part("Columns", s.columns), ...part("Primary keys", s.addPk),
-    ...part("Foreign keys", s.addFk), ...part("Removed tables", s.drop)].join("\n") + "\n";
+    ...part("Unique constraints (foreign keys need them on the columns they point at)", s.addU),
+    ...part("Foreign keys", s.addFk), ...part("Notes", s.comments), ...part("Removed tables", s.drop)].join("\n") + "\n";
   return { sql, changes };
 }
 
 // A canvas as a list of tables (the shape parseCode returns), straight from the canvas, for exporting.
 function tablesOf(st) {
-  return tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", cols: attrsOf(st, eid).map(([, a]) => {
+  return tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", note: String(e.note || "").trim() || undefined, cols: attrsOf(st, eid).map(([, a]) => {
     const r = a.fk && a.ref && st.attrs[a.ref];
-    return { name: a.name || "column", type: TYPES.includes(a.type) ? a.type : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, ref: r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null };
+    return { name: a.name || "column", type: TYPES.includes(a.type) ? a.type : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, note: String(a.note || "").trim() || undefined, ref: r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null };
   }) }));
 }
 

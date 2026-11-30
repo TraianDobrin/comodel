@@ -711,7 +711,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { return fail(res, e, "Couldn't work with versions."); }
   }
 
-  const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request|\/people)?$/);
+  const m = p.match(/^\/api\/boards\/([A-Za-z0-9_-]{1,40})(\/access|\/request|\/people|\/members)?$/);
   if (m) {
     const id = m[1], sub = m[2] || "";
     const user = await requireUser(req, res); if (!user) return;
@@ -750,6 +750,16 @@ const server = http.createServer(async (req, res) => {
 
     // Invite suggestions (admins): people you already work with on other canvases, matched by name or email.
     // Never a search of all accounts, so it can't be used to find out who has an account.
+    // Who's on the canvas (names and colors, no emails), for @mentions in comments. Anyone who can open it.
+    if (sub === "/members" && req.method === "GET") {
+      if (!AUTH) return sendJson(res, 200, { members: [] });
+      if (!role) return sendJson(res, 403, { error: "You don't have access to this canvas." });
+      try {
+        const members = await access.members(id);
+        const names = await access.profiles(members.map((x) => x.id));
+        return sendJson(res, 200, { members: members.map((x) => ({ id: x.id, name: (names[x.id] || {}).name || "Someone", color: (names[x.id] || {}).color || "#0d7480" })) });
+      } catch (e) { return fail(res, e, "Couldn't load the people on this canvas."); }
+    }
     if (sub === "/people" && req.method === "GET") {
       if (!AUTH) return sendJson(res, 200, { people: [] });
       if (!atLeast(role, "admin")) return sendJson(res, 403, { error: "Only admins of this canvas can invite people." });
@@ -945,6 +955,64 @@ async function join(ws, id, user) {
     }
     // Presence (everyone, viewers too; never saved): where your mouse is on the canvas, and which table you're
     // working in. The server adds your name and color, so nobody can show up as someone else.
+    // Comments (Google Docs style): threads on a table or one of its columns, with replies, resolve and @mentions.
+    // Anyone signed in who can open the canvas may comment (viewers too). Your own comments are yours to edit and
+    // delete (admins may delete any); editors and the thread's author can resolve it. Sent to everyone as an op.
+    if (msg.type === "comment") {
+      if (!ws.user || !ws.user.id) return send(ws, { type: "comment_error", message: "Sign in to comment." });
+      const cm = b.state.comments = b.state.comments || {};
+      const now = new Date().toISOString();
+      const text = String(msg.text || "").trim().slice(0, 4000);
+      const me = { id: ws.user.id, name: ws.user.name, color: ws.user.color, avatar: ws.user.avatar || null };
+      const mentions = Array.isArray(msg.mentions) ? [...new Set(msg.mentions.filter(validUuid))].slice(0, 20) : [];
+      const rid = () => crypto.randomBytes(6).toString("hex");
+      let id = validId(msg.id) ? msg.id : null;
+      const t = id && cm[id];
+      switch (msg.action) {
+        case "add": {
+          if (!text || !validId(msg.entity) || !b.state.entities[msg.entity]) return;
+          if (Object.keys(cm).length >= 2000) return send(ws, { type: "comment_error", message: "This canvas has too many comments. Delete some resolved ones first." });
+          const attr = validId(msg.attr) && b.state.attrs[msg.attr] && b.state.attrs[msg.attr].entity === msg.entity ? msg.attr : null;
+          id = "c" + rid();
+          cm[id] = { target: { entity: msg.entity, attr }, author: me, text, at: now, mentions, resolved: false, replies: [] };
+          break;
+        }
+        case "reply":
+          if (!t || !text || t.replies.length >= 200) return;
+          t.replies.push({ id: rid(), author: me, text, at: now, mentions });
+          if (t.resolved) { t.resolved = false; t.resolvedBy = null; t.resolvedAt = null; } // a reply reopens it, as in Google Docs
+          break;
+        case "edit": {
+          if (!t || !text) return;
+          const item = msg.reply ? t.replies.find((r) => r.id === msg.reply) : t;
+          if (!item || item.author.id !== me.id) return;
+          item.text = text; item.mentions = mentions; item.edited = now;
+          break;
+        }
+        case "delete": {
+          if (!t) return;
+          const admin = atLeast(ws.role, "admin");
+          if (msg.reply) {
+            const i = t.replies.findIndex((r) => r.id === msg.reply);
+            if (i < 0 || (t.replies[i].author.id !== me.id && !admin)) return;
+            t.replies.splice(i, 1);
+            break;
+          }
+          if (t.author.id !== me.id && !admin) return;
+          delete cm[id]; save(b);
+          broadcast(b, { type: "op", action: "delete", col: "comments", id, doc: null, by: me.id });
+          return;
+        }
+        case "resolve": case "reopen":
+          if (!t || !(atLeast(ws.role, "edit") || t.author.id === me.id)) return;
+          t.resolved = msg.action === "resolve"; t.resolvedBy = t.resolved ? me : null; t.resolvedAt = t.resolved ? now : null;
+          break;
+        default: return;
+      }
+      save(b);
+      broadcast(b, { type: "op", action: "set", col: "comments", id, doc: cm[id], by: me.id });
+      return;
+    }
     if (msg.type === "cursor" || msg.type === "focus") {
       const now = Date.now();
       if (msg.type === "cursor" && now - (ws.lastCursor || 0) < 30) return; // at most ~30 a second

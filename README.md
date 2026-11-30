@@ -105,6 +105,27 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
   **Replace this canvas** removes tables that aren't in the import. It's one Ctrl+Z step, and everyone sees it live.
 - Converters: `public/formats.js`; schema rules shared by the browser and the server: `public/schema-code.js`.
 
+## Comments and notes
+- **Comments** (Google Docs style): a quiet count badge on a table's corner shows open discussions; hover a table and
+  click the speech bubble in its header, or use **Comments** in the top bar. Threads are on a table or one of its
+  columns, with replies, **Resolve** (a new reply reopens), and **@mentions** of people on the canvas (a dot on
+  Comments when someone mentions you). Anyone signed in who can open the canvas can comment, viewers too; you edit and
+  delete your own (admins can delete any); editors and the author can resolve. The panel never redraws under you while
+  you type ("New activity · Show"). Stored with the canvas (`comments`), not in versions.
+- **Notes**: a short note on a table (shown as a grey line under its name) and on columns (dotted name; hover for it),
+  edited in the Comments panel by editors. Exported as `COMMENT ON` in SQL and `Note` / `note:` in DBML.
+
+## SQL details (PostgreSQL)
+- Export SQL creates every table first and adds the foreign keys afterwards (like pg_dump), so table order and tables
+  that point at each other never matter. Columns that point at another table's whole composite key are one foreign key.
+- Reserved words (`order`, `user`, …) are quoted; `blob` is BYTEA; `geography` adds `CREATE EXTENSION IF NOT EXISTS postgis`.
+- A foreign key to a column that isn't its table's key gets the UNIQUE constraint PostgreSQL needs there. A foreign key
+  between mismatched types (int -> uuid) is left out with a comment instead of failing the whole script.
+- Migrations drop the foreign keys in the way of a change (removed or changed tables, columns, keys) first and add
+  back the ones that still exist; a type PostgreSQL can't convert (uuid -> bigint) is emptied, with a warning.
+- Checked on a real PostgreSQL 16 (PGlite): the Tadah schema, migrations both ways, and that a migrated database ends
+  up exactly like one built fresh.
+
 ## Versions and migrations
 - **Versions** (top bar): save the canvas as a named version ("v1 MVP"): tables, columns, links and positions.
 - **Compare** any version with the current canvas or another version: a list of changes and the **migration SQL**
