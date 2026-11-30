@@ -567,7 +567,7 @@ const serveFile = (res, rel) => {
   if (!full.startsWith(path.join(__dirname, "public"))) { res.writeHead(403); return res.end(); }
   fs.readFile(full, (err, buf) => {
     if (err) { res.writeHead(404); return res.end("Not found"); }
-    const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml" }[path.extname(full)] || "application/octet-stream";
+    const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml" }[path.extname(full)] || "application/octet-stream";
     res.writeHead(200, { "Content-Type": type, ...(/\.(svg|png)$/.test(full) ? { "Cache-Control": "public, max-age=86400" } : {}) });
     res.end(buf);
   });
