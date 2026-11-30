@@ -872,17 +872,24 @@ const server = http.createServer(async (req, res) => {
   // For search engines: only the landing and sign-in pages are worth listing.
   if (p === "/robots.txt") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "",
+    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
       "Sitemap: https://" + (CANONICAL_HOST || req.headers.host) + "/sitemap.xml", ""].join("\n"));
   }
+  // The one public page worth listing, with the date it last changed (the landing page file's date on this server).
   if (p === "/sitemap.xml") {
-    res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8" });
-    return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://' + (CANONICAL_HOST || req.headers.host) + '/</loc></url></urlset>\n');
+    let lastmod = new Date().toISOString().slice(0, 10);
+    try { lastmod = fs.statSync(path.join(__dirname, "public", "landing.html")).mtime.toISOString().slice(0, 10); } catch {}
+    res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+    return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + "/</loc>\n    <lastmod>" + lastmod + "</lastmod>\n  </url>\n</urlset>\n");
   }
-  if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { logPage(req, res, "board"); return serveFile(res, "index.html"); }
-  if (p === "/boards" || p === "/boards/") { logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
+  // Canvases, the Canvases list and Stats are never shown in search results, even when a link to one is public
+  // (robots.txt only asks crawlers not to visit; this tells them not to list it either).
+  const noIndex = () => res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { noIndex(); logPage(req, res, "board"); return serveFile(res, "index.html"); }
+  if (p === "/boards" || p === "/boards/") { noIndex(); logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
   if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }
-  if (p === "/stats" || p === "/stats/") { visitorOf(req, res); return serveFile(res, "stats.html"); }
+  if (p === "/stats" || p === "/stats/") { noIndex(); visitorOf(req, res); return serveFile(res, "stats.html"); }
   return serveFile(res, p.slice(1));
 });
 
