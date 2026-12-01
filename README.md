@@ -115,6 +115,17 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
 - **Notes**: a short note on a table (shown as a grey line under its name) and on columns (dotted name; hover for it),
   edited in the Comments panel by editors. Exported as `COMMENT ON` in SQL and `Note` / `note:` in DBML.
 
+## Column types
+- Grouped in the type list: **Numbers** int, smallint, bigint, serial, bigserial (auto-increment), decimal, real, float ·
+  **Text** varchar, char, text · **Date and time** date, time, timestamp, timestamptz, interval · **Other** boolean, uuid,
+  json, jsonb, blob (BYTEA), inet, geography.
+- **Custom…** takes any other type written as one word: `citext`, `varchar(100)`, `numeric(12,2)`, `text[]`, an enum's name.
+  It goes to SQL as written, so your database must know it. Works in the Code panel too (`email citext not null`).
+- A foreign key copies its target's type, but a serial id is pointed at with a plain int.
+- Import keeps sizes that differ from Comodel's (varchar(100) stays varchar(100)) and keeps unknown one-word types
+  (hstore, an enum) as custom types. Migrations turn an existing column into auto-increment with an identity column
+  (serial only exists when a column is made).
+
 ## SQL details (PostgreSQL)
 - Export SQL creates every table first and adds the foreign keys afterwards (like pg_dump), so table order and tables
   that point at each other never matter. Columns that point at another table's whole composite key are one foreign key.

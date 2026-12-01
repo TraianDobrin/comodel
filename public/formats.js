@@ -7,7 +7,9 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
+const TYPES = ["int", "smallint", "bigint", "serial", "bigserial", "decimal", "real", "float", "varchar", "char", "text", "date", "time", "timestamp", "timestamptz", "interval", "boolean", "uuid", "json", "jsonb", "blob", "inet", "geography"];
+// a custom type: one word, optional (size) or (precision,scale), optional [] (same rule as public/schema-code.js)
+const CUSTOM_TYPE = /^[A-Za-z_][A-Za-z0-9_]*(\(\d{1,5}(,\d{1,5})?\))?(\[\])?$/;
 
 // Names: letters, digits and _ (that's what Comodel code allows); "user-profile" -> user_profile, "1st" -> _1st.
 const cleanName = (s) => { const v = String(s || "").trim().replace(/[^A-Za-z0-9_]/g, "_").replace(/^$/, "x"); return /^[0-9]/.test(v) ? "_" + v : v; };
@@ -15,26 +17,55 @@ const cleanName = (s) => { const v = String(s || "").trim().replace(/[^A-Za-z0-9
 const unquote = (s) => String(s || "").trim().replace(/^["`\[]|["`\]]$/g, "");
 const lastPart = (s) => { const parts = splitTop(String(s || "").trim(), "."); return unquote(parts[parts.length - 1]); };
 
-// Types from SQL / DBML to Comodel's types; anything else becomes varchar (and is reported).
-function mapType(raw) {
-  const t = String(raw || "").toLowerCase().replace(/\s+/g, " ").trim();
-  const base = t.replace(/\(.*$/, "").replace(/\[\]$/, "").trim();
-  if (/\[\]$/.test(t)) return { type: "json", note: "array" };
-  if (/^tinyint ?\(1\)/.test(t) || /^(bool|boolean|bit)$/.test(base)) return { type: "boolean" };
-  if (/^(bigint|int8|bigserial|serial8|long)$/.test(base)) return { type: "bigint" };
-  if (/^(int|integer|int2|int4|smallint|tinyint|mediumint|serial|serial4|smallserial|number)$/.test(base) || /^(int|integer) unsigned$/.test(base)) return { type: "int" };
+// One SQL / DBML type name (no []) -> a Comodel type, or null when it isn't one of Comodel's.
+// Sizes are kept only when they differ from Comodel's own (varchar = 255, char = 1, decimal = 10,2): varchar(100) stays
+// varchar(100) as a custom type, so nothing is lost on the way in.
+function knownType(base, args) {
+  const sized = (name, def) => (args && args !== def ? { type: name + "(" + args + ")" } : null);
+  if (/^(bool|boolean|bit)$/.test(base)) return { type: "boolean" };
+  if (/^(bigserial|serial8)$/.test(base)) return { type: "bigserial" };
+  if (/^(serial|serial4|smallserial|serial2)$/.test(base)) return { type: "serial" };
+  if (/^(bigint|int8|long)$/.test(base)) return { type: "bigint" };
+  if (/^(smallint|int2|tinyint)$/.test(base)) return { type: "smallint" };
+  if (/^(int|integer|int4|mediumint|number|int unsigned|integer unsigned)$/.test(base)) return { type: "int" };
   if (/^(uuid|uniqueidentifier)$/.test(base)) return { type: "uuid" };
-  if (/^(varchar|character varying|char|character|nvarchar|nchar|varchar2|nvarchar2|string|citext|enum|set)$/.test(base)) return { type: "varchar" };
+  if (/^(varchar|character varying|nvarchar|varchar2|nvarchar2|string)$/.test(base)) return sized("varchar", "255") || { type: "varchar" };
+  if (/^(char|character|nchar|bpchar)$/.test(base)) return sized("char", "1") || { type: "char" };
+  if (/^(enum|set)$/.test(base)) return { type: "varchar", note: base };
   if (/^(text|tinytext|mediumtext|longtext|clob|ntext)$/.test(base)) return { type: "text" };
-  if (/^(timestamp|timestamptz|datetime|datetime2|smalldatetime|datetimeoffset|timestamp with time zone|timestamp without time zone)$/.test(base)) return { type: "timestamp" };
+  if (/^(timestamptz|timestamp with time zone|datetimeoffset)$/.test(base)) return { type: "timestamptz" };
+  if (/^(timestamp|datetime|datetime2|smalldatetime|timestamp without time zone)$/.test(base)) return { type: "timestamp" };
   if (/^(date)$/.test(base)) return { type: "date" };
-  if (/^(time|timetz|time with time zone|time without time zone|interval)$/.test(base)) return { type: "varchar", note: base };
-  if (/^(decimal|numeric|money|smallmoney|dec|fixed)$/.test(base)) return { type: "decimal" };
-  if (/^(float|float4|float8|double|double precision|real)$/.test(base)) return { type: "float" };
-  if (/^(json|jsonb)$/.test(base)) return { type: "json" };
+  if (/^(time|timetz|time with time zone|time without time zone)$/.test(base)) return { type: "time" };
+  if (/^(interval)$/.test(base)) return { type: "interval" };
+  if (/^(decimal|numeric|dec|fixed)$/.test(base)) return sized(base === "numeric" ? "numeric" : "decimal", "10,2") || { type: "decimal" };
+  if (/^(money|smallmoney)$/.test(base)) return { type: "decimal" };
+  if (/^(real|float4)$/.test(base)) return { type: "real" };
+  if (/^(float|float8|double|double precision)$/.test(base)) return { type: "float" };
+  if (/^(json)$/.test(base)) return { type: "json" };
+  if (/^(jsonb)$/.test(base)) return { type: "jsonb" };
   if (/^(blob|bytea|binary|varbinary|longblob|mediumblob|tinyblob|image)$/.test(base)) return { type: "blob" };
+  if (/^(inet|cidr)$/.test(base)) return { type: "inet" };
   if (/^(geography|geometry|point|polygon|linestring)$/.test(base)) return { type: "geography" };
   if (TYPES.includes(base)) return { type: base };
+  return null;
+}
+// Types from SQL / DBML to Comodel's: known ones mapped, other one-word types kept as custom types (citext, hstore, an
+// enum's name…), lists kept as lists (text[]); only what can't be a type at all becomes varchar (and is reported).
+function mapType(raw) {
+  const t = String(raw || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (/^tinyint ?\(1\)/.test(t)) return { type: "boolean" };
+  const isList = /\[\]$/.test(t), core = t.replace(/\[\]$/, "").trim();
+  const args = ((core.match(/\(([^)]*)\)/) || [])[1] || "").replace(/\s+/g, "");
+  const base = core.replace(/\(.*$/, "").replace(/\s+unsigned$/, (m) => (/^(int|integer)$/.test(core.replace(/\(.*$/, "").replace(/\s+unsigned$/, "")) ? m : "")).trim();
+  const known = knownType(base, /^\d{1,5}(,\d{1,5})?$/.test(args) ? args : "");
+  const asCustom = /^[a-z_][a-z0-9_]*$/.test(base) ? base + (/^\d{1,5}(,\d{1,5})?$/.test(args) ? "(" + args + ")" : "") : null;
+  if (isList) {
+    const inner = known ? known.type : asCustom;
+    return inner && CUSTOM_TYPE.test(inner + "[]") ? { type: inner + "[]" } : { type: "json", note: "list" };
+  }
+  if (known) return known;
+  if (asCustom && CUSTOM_TYPE.test(asCustom)) return { type: asCustom, custom: base };
   return { type: "varchar", unknown: base || t };
 }
 
@@ -99,8 +130,9 @@ function finish(raw, warnings) {
 
 // ---------- SQL in ----------
 function fromSql(text) {
-  const warnings = [], raw = [], unknownTypes = new Set();
-  const stmts = splitTop(stripSqlComments(String(text || "")), ";").map((s) => s.trim()).filter(Boolean);
+  const warnings = [], raw = [], unknownTypes = new Set(), customTypes = new Set();
+  // SQL Server scripts separate batches with a line that only says GO: treat it like a ";"
+  const stmts = splitTop(stripSqlComments(String(text || "")).replace(/^[ \t]*go[ \t]*$/gim, ";"), ";").map((s) => s.trim()).filter(Boolean);
   const byName = {};
   let others = 0;
   for (const s of stmts) {
@@ -125,6 +157,7 @@ function fromSql(text) {
         const typeText = tm ? tm[1] + (tm[2] || "") + (tm[3] || "") : rest.split(/\s+/)[0];
         const mt = mapType(typeText);
         if (mt.unknown) unknownTypes.add(mt.unknown);
+        if (mt.custom) customTypes.add(mt.custom);
         const mods = tm ? rest.slice(tm[0].length) : rest;
         const ref = mods.match(new RegExp(String.raw`\breferences\s+(${NAME})\s*(?:\(\s*([^)]*)\))?`, "i"));
         t.cols.push({ name: lastPart(cm[1]), type: mt.type, pk: /\bprimary\s+key\b/i.test(mods), notnull: /\bnot\s+null\b/i.test(mods), ref: ref ? { table: lastPart(ref[1]), col: ref[2] ? lastPart(ref[2].split(",")[0]) : null } : null });
@@ -148,13 +181,14 @@ function fromSql(text) {
     others++;
   }
   if (unknownTypes.size) warnings.push("These types became varchar: " + [...unknownTypes].join(", ") + ".");
+  if (customTypes.size) warnings.push("Kept as custom types (make sure your database has them): " + [...customTypes].join(", ") + ".");
   if (!raw.length) warnings.push("No CREATE TABLE statements found.");
   return { tables: finish(raw, warnings), warnings };
 }
 
 // ---------- DBML in (dbdiagram.io) ----------
 function fromDbml(text) {
-  const warnings = [], raw = [], unknownTypes = new Set(), alias = {}, refs = [];
+  const warnings = [], raw = [], unknownTypes = new Set(), customTypes = new Set(), alias = {}, refs = [];
   const src = String(text || "").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'''[\s\S]*?'''/g, "''").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
   const enums = new Set();
   const re = /\b(table|enum|ref|tablegroup|project|note|records)\b\s*([^{\n:]*?)\s*(:\s*([^\n{]*))?\s*\{/gi;
@@ -187,6 +221,7 @@ function fromDbml(text) {
       let mt = mapType(typeText);
       if (enums.has(lastPart(typeText))) mt = { type: "varchar" };
       else if (mt.unknown) unknownTypes.add(mt.unknown);
+      else if (mt.custom) customTypes.add(mt.custom);
       const c = { name: unquote(cm[1]), type: mt.type, pk: false, notnull: false, ref: null };
       for (const set of splitTop(cm[3] || "", ",").map((x) => x.trim())) {
         if (/^(pk|primary key)$/i.test(set)) c.pk = true;
@@ -219,6 +254,7 @@ function fromDbml(text) {
     if (op === "<") link(right, left); else link(left, right); // ">" and "-": the left side holds the foreign key
   }
   if (unknownTypes.size) warnings.push("These types became varchar: " + [...unknownTypes].join(", ") + ".");
+  if (customTypes.size) warnings.push("Kept as custom types (make sure your database has them): " + [...customTypes].join(", ") + ".");
   if (!raw.length) warnings.push("No Table blocks found.");
   return { tables: finish(raw, warnings), warnings };
 }

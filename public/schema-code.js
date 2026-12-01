@@ -10,7 +10,25 @@
 })(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
-const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
+// Column types. The canvas shows them in these groups; anything else that looks like a type is a "custom" type,
+// written to SQL as it is (citext, varchar(100), text[], an enum's name, …).
+const TYPE_GROUPS = [
+  ["Numbers", ["int", "smallint", "bigint", "serial", "bigserial", "decimal", "real", "float"]],
+  ["Text", ["varchar", "char", "text"]],
+  ["Date and time", ["date", "time", "timestamp", "timestamptz", "interval"]],
+  ["Other", ["boolean", "uuid", "json", "jsonb", "blob", "inet", "geography"]],
+];
+const TYPES = TYPE_GROUPS.flatMap(([, list]) => list);
+const TYPE_HINTS = { serial: "auto-increment int", bigserial: "auto-increment bigint", float: "double precision", real: "single precision",
+  timestamptz: "timestamp with time zone", blob: "binary data (bytea), e.g. a photo", inet: "IP address", jsonb: "binary JSON (Postgres)", char: "fixed length" };
+// one word (letters, digits, _), optional (size) or (precision,scale), optional [] for a list; no spaces
+const CUSTOM_TYPE = /^[A-Za-z_][A-Za-z0-9_]*(\(\d{1,5}(,\d{1,5})?\))?(\[\])?$/;
+const isType = (t) => TYPES.includes(String(t || "").toLowerCase()) || CUSTOM_TYPE.test(String(t || ""));
+const normType = (t) => { const v = String(t || "").trim(); return TYPES.includes(v.toLowerCase()) ? v.toLowerCase() : v; };
+const isCustom = (t) => !TYPES.includes(String(t || "").toLowerCase());
+const SERIAL = { serial: "int", bigserial: "bigint" };
+// a column pointing at another one takes its type, but never its auto-increment
+const fkType = (t) => SERIAL[t] || t || "int";
 const KINDS = ["1:1", "1:N", "N:1", "N:M"];
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const CARD_W = 250;
@@ -25,7 +43,7 @@ function schemaToCode(st) {
   for (const [eid, e] of tablesInOrder(st)) {
     out.push((e.name || "table") + " {");
     for (const [, a] of attrsOf(st, eid)) {
-      let line = "  " + (a.name || "column") + " " + (TYPES.includes(a.type) ? a.type : "varchar");
+      let line = "  " + (a.name || "column") + " " + (isType(a.type) ? normType(a.type) : "varchar");
       if (a.pk) line += " pk";
       else if (a.notnull) line += " not null";
       const r = a.fk && a.ref && st.attrs[a.ref];
@@ -61,9 +79,9 @@ function parseCode(text, opts = {}) {
     if (pk.trim() && /^\s*null$/i.test(nul)) fail("\"" + name + "\" is a key column, so it can't be null.");
     const notnull = /not|nn/i.test(nul) && !pk.trim();
     if (!IDENT.test(name)) fail("\"" + name + "\" isn't a valid column name.");
-    if (!TYPES.includes(type.toLowerCase())) fail("unknown type \"" + type + "\". Use one of: " + TYPES.join(", ") + ".");
+    if (!isType(type)) fail("\"" + type + "\" isn't a type. Use one of: " + TYPES.join(", ") + ", or a custom one written as one word like citext, varchar(100) or text[].");
     if (cur.cols.some((c) => c.name === name)) fail("table \"" + cur.name + "\" has two columns called \"" + name + "\".");
-    cur.cols.push({ name, type: type.toLowerCase(), pk: !!pk.trim(), notnull, ref: rt ? { table: rt, col: rc } : null, line: n });
+    cur.cols.push({ name, type: normType(type), pk: !!pk.trim(), notnull, ref: rt ? { table: rt, col: rc } : null, line: n });
   });
   if (cur) throw new Error("Line " + cur.line + ": table \"" + cur.name + "\" is missing its closing }.");
   if (opts.refs !== false) for (const t of tables) for (const c of t.cols) if (c.ref) {
@@ -160,7 +178,8 @@ const PG_RESERVED = new Set(("all analyse analyze and any array as asc asymmetri
   "outer overlaps placing primary references returning right select session_user similar some symmetric system_user table tablesample then " +
   "to trailing true union unique user using variadic verbose when where window with").split(" "));
 const qi = (s) => { const v = ident(s); return PG_RESERVED.has(v.toLowerCase()) ? '"' + v + '"' : v; };
-const sqlType = (t) => ({ varchar: "VARCHAR(255)", decimal: "DECIMAL(10,2)", blob: "BYTEA", geography: "GEOGRAPHY(POINT, 4326)" }[t] || String(t || "varchar").toUpperCase());
+const SQL_TYPES = { varchar: "VARCHAR(255)", char: "CHAR(1)", decimal: "DECIMAL(10,2)", float: "DOUBLE PRECISION", blob: "BYTEA", geography: "GEOGRAPHY(POINT, 4326)" };
+const sqlType = (t) => SQL_TYPES[t] || (TYPES.includes(t) ? String(t).toUpperCase() : String(t || "varchar")); // custom types as written
 const sqlStr = (t) => "'" + String(t).trim().replace(/'/g, "''") + "'";
 // PostgreSQL's own way of naming constraints (users_pkey, posts_user_id_fkey, memories_user_id_pop_id_fkey), kept to
 // its 63-character limit, so the names in a migration match tables made from Comodel's SQL.
@@ -201,8 +220,9 @@ function fkGroups(tables) {
   return { groups, uniques };
 }
 // A foreign key needs comparable types on both ends (same type, int/bigint, or varchar/text).
-const FAMILY = { int: "int", bigint: "int", varchar: "str", text: "str" };
-const fkTypesMatch = (x, y) => x === y || (FAMILY[x] && FAMILY[x] === FAMILY[y]);
+const FAMILY = { int: "int", smallint: "int", bigint: "int", serial: "int", bigserial: "int", varchar: "str", char: "str", text: "str",
+  date: "time", timestamp: "time", timestamptz: "time", real: "flt", float: "flt", json: "json", jsonb: "json" };
+const fkTypesMatch = (x, y) => String(x).toLowerCase() === String(y).toLowerCase() || (FAMILY[x] && FAMILY[x] === FAMILY[y]);
 function fkProblem(tables, g) {
   const t = tables.find((x) => x.name === g.table), r = tables.find((x) => x.name === g.refTable);
   for (let i = 0; i < g.cols.length; i++) {
@@ -212,9 +232,13 @@ function fkProblem(tables, g) {
   return null;
 }
 // ALTER COLUMN ... TYPE: how to convert what's there, or NULL when PostgreSQL can't (uuid -> bigint, say).
-const NUM = ["int", "bigint", "decimal", "float"], TIME = ["date", "timestamp"], STR = ["varchar", "text"];
+const NUM = ["int", "smallint", "bigint", "decimal", "real", "float"], TIME = ["date", "timestamp", "timestamptz"], STR = ["varchar", "char", "text"];
 function castUsing(col, from, to) {
   const c = qi(col), T = sqlType(to);
+  if (isCustom(from) || isCustom(to)) return { expr: c + "::" + T, check: true }; // can't know: try a plain cast
+  if ((from === "json" || from === "jsonb") && (to === "json" || to === "jsonb")) return { expr: c + "::" + T };
+  if (from === "time" && to === "interval") return { expr: c + "::" + T };
+  if ((from === "timestamp" || from === "timestamptz") && to === "time") return { expr: c + "::" + T };
   if (STR.includes(to) || STR.includes(from)) return { expr: c + "::" + T };
   if (NUM.includes(from) && NUM.includes(to)) return { expr: c + "::" + T };
   if (TIME.includes(from) && TIME.includes(to)) return { expr: c + "::" + T };
@@ -288,7 +312,7 @@ function buildSql(st) {
 function migrationSql(a, b, labels = {}) {
   const A = Object.fromEntries(a.map((t) => [t.name, t])), B = Object.fromEntries(b.map((t) => [t.name, t]));
   const changes = [];
-  const nn = (c) => !!(c.pk || c.notnull);
+  const nn = (c) => !!(c.pk || c.notnull || SERIAL[c.type]); // serial columns are always NOT NULL
   const keysOf = (t) => t.cols.filter((c) => c.pk).map((c) => c.name);
   const removedT = new Set(a.filter((t) => !B[t.name]).map((t) => t.name));
   const keyChanged = new Set(b.filter((t) => A[t.name] && keysOf(A[t.name]).join(",") !== keysOf(t).join(",")).map((t) => t.name));
@@ -339,11 +363,20 @@ function migrationSql(a, b, labels = {}) {
       }
       if (o.type !== c.type) {
         changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${o.type} → ${c.type}` });
-        const cv = castUsing(c.name, o.type, c.type);
-        if (cv.lost) changes.push({ kind: "remove", text: `${tb.name}.${c.name}: ${o.type} can't be converted to ${c.type}; its values will be emptied` });
-        s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} TYPE ${sqlType(c.type)} USING ${cv.expr};` + (cv.lost ? ` -- PostgreSQL can't turn ${o.type} into ${c.type}: existing values are emptied. Write your own USING … to keep them.` : ""));
+        // serial/bigserial only exist when a column is made: an existing column becomes an identity column instead
+        const from = SERIAL[o.type] || o.type, to = SERIAL[c.type] || c.type;
+        if (SERIAL[o.type] && !SERIAL[c.type]) s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} DROP DEFAULT; -- no longer auto-increment`);
+        if (from !== to) {
+          const cv = castUsing(c.name, from, to);
+          if (cv.lost) changes.push({ kind: "remove", text: `${tb.name}.${c.name}: ${o.type} can't be converted to ${c.type}; its values will be emptied` });
+          s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} TYPE ${sqlType(to)} USING ${cv.expr};` + (cv.lost ? ` -- PostgreSQL can't turn ${o.type} into ${c.type}: existing values are emptied. Write your own USING … to keep them.` : cv.check ? " -- check this conversion: Comodel can't tell whether these types convert" : ""));
+        }
+        if (SERIAL[c.type] && !SERIAL[o.type]) {
+          if (!nn(o)) s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} SET NOT NULL;`);
+          s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} ADD GENERATED BY DEFAULT AS IDENTITY; -- auto-increment (the modern form of ${c.type})`);
+        }
       }
-      if (nn(o) !== nn(c) && !(c.pk && !o.pk)) { // becoming part of the key makes it NOT NULL anyway
+      if (nn(o) !== nn(c) && !(c.pk && !o.pk) && !(SERIAL[c.type] && !SERIAL[o.type])) { // the key / identity make it NOT NULL anyway
         changes.push({ kind: "change", text: `${tb.name}.${c.name}: ${nn(c) ? "now required (not null)" : "can now be empty"}` });
         s.columns.push(`ALTER TABLE ${T} ALTER COLUMN ${qi(c.name)} ${nn(c) ? "SET" : "DROP"} NOT NULL;`);
       }
@@ -380,9 +413,9 @@ function migrationSql(a, b, labels = {}) {
 function tablesOf(st) {
   return tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", note: String(e.note || "").trim() || undefined, cols: attrsOf(st, eid).map(([, a]) => {
     const r = a.fk && a.ref && st.attrs[a.ref];
-    return { name: a.name || "column", type: TYPES.includes(a.type) ? a.type : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, note: String(a.note || "").trim() || undefined, ref: r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null };
+    return { name: a.name || "column", type: isType(a.type) ? normType(a.type) : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, note: String(a.note || "").trim() || undefined, ref: r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null };
   }) }));
 }
 
-return { TYPES, IDENT, schemaToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql };
+return { TYPES, TYPE_GROUPS, TYPE_HINTS, isType, normType, isCustom, fkType, IDENT, schemaToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql };
 });

@@ -244,6 +244,7 @@ svg.links .tag .x { fill: var(--danger); }
 .row input, .row select { border: 1px solid transparent; background: transparent; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); padding: 3px 4px; border-radius: 4px; min-width: 0; }
 .row input:hover, .row select:hover { border-color: var(--line); }
 .row select { color: var(--muted); }
+.row input.typecustom { border-color: var(--accent); font-size: 12px; color: var(--ink); background: var(--surface); }
 .pk { border: 0; background: transparent; font-family: var(--font-mono); font-size: 10px; font-weight: 500; color: var(--line); padding: 2px 0; border-radius: 4px; }
 .pk.yes { color: var(--pk); }
 .nl { border: 0; background: transparent; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; color: var(--line); padding: 2px 0; border-radius: 4px; cursor: pointer; }
@@ -448,7 +449,7 @@ body.guest #canvasesBtn { display: none; }
     <button class="btn primary" id="codeApply" title="Apply to the board (Ctrl+Enter)">Apply</button>
     <button class="icon" id="codeClose" title="Close" aria-label="Close code panel">&#10005;</button>
   </div>
-  <div class="codehelp">One block per table. Column: <code>name type</code>, then <code>pk</code>, <code>not null</code> if it must always have a value, and/or <code>&gt; table.column</code> for a foreign key.</div>
+  <div class="codehelp">One block per table. Column: <code>name type</code>, then <code>pk</code>, <code>not null</code> if it must always have a value, and/or <code>&gt; table.column</code> for a foreign key. Any other type works too, written as one word: <code>citext</code>, <code>varchar(100)</code>, <code>text[]</code>.</div>
   <div class="codestale" id="codeStale" hidden>The board changed while you were typing. <button id="codeReload">Load latest</button></div>
   <textarea id="codeText" spellcheck="false" autocomplete="off" aria-label="Schema code"></textarea>
   <div class="codemsg" id="codeMsg" role="status"></div>
@@ -565,7 +566,27 @@ body.guest #canvasesBtn { display: none; }
 <script src="/formats.js"></script>
 <script>
 (() => {
-  const TYPES = ["int", "bigint", "varchar", "text", "boolean", "date", "timestamp", "decimal", "float", "uuid", "json", "blob", "geography"];
+  // column types: the shared list (public/schema-code.js), shown in groups, plus "Custom…" for any other type
+  const CSX = window.ComodelSchema;
+  const TYPES = CSX.TYPES, isType = CSX.isType, normType = CSX.normType;
+  function fillTypeSelect(sel) {
+    for (const [label, list] of CSX.TYPE_GROUPS) {
+      const g = el("optgroup"); g.label = label;
+      list.forEach((t) => g.appendChild(el("option", "", { value: t, textContent: t, title: CSX.TYPE_HINTS[t] || "" })));
+      sel.appendChild(g);
+    }
+    const custom = el("optgroup"); custom.label = "Custom"; custom.dataset.custom = "1";
+    custom.appendChild(el("option", "", { value: "__custom", textContent: "Custom…", title: "Type any other type: citext, varchar(100), text[], an enum's name…" }));
+    sel.appendChild(custom);
+  }
+  // a custom type gets its own option, so the list can show it
+  function setTypeSelect(sel, value) {
+    if (!TYPES.includes(value)) {
+      const group = sel.querySelector("optgroup[data-custom]");
+      if (![...sel.options].some((o) => o.value === value)) group.insertBefore(el("option", "", { value, textContent: value, title: "Custom type" }), group.lastChild);
+    }
+    sel.value = value;
+  }
   const KINDS = ["1:1", "1:N", "N:1", "N:M"];
   const CARD_W = 250;
   const $ = (id) => document.getElementById(id);
@@ -724,7 +745,7 @@ body.guest #canvasesBtn { display: none; }
       if (!r) r = c.rows[aid] = buildRow(aid);
       c.attrs.appendChild(r.row); // keeps order
       if (document.activeElement !== r.name) r.name.value = a.name || "";
-      if (document.activeElement !== r.type) r.type.value = TYPES.includes(a.type) ? a.type : "varchar";
+      if (document.activeElement !== r.type) setTypeSelect(r.type, isType(a.type) ? normType(a.type) : "varchar");
       r.pk.classList.toggle("yes", !!a.pk);
       r.pk.setAttribute("aria-pressed", a.pk ? "true" : "false");
       r.fk.classList.toggle("yes", !!a.fk);
@@ -880,7 +901,7 @@ body.guest #canvasesBtn { display: none; }
         const hit = Object.entries(state.attrs).find(([id2, b]) => id2 !== aid && b.pk && b.entity !== a.entity);
         if (hit) ref = hit[0];
       }
-      patch("attrs", aid, ref ? { fk: true, ref, type: state.attrs[ref].type || "int" } : { fk: true, ref });
+      patch("attrs", aid, ref ? { fk: true, ref, type: CSX.fkType(state.attrs[ref].type) } : { fk: true, ref });
     });
     const name = el("input", "", { id: "attr-" + aid, placeholder: "column", spellcheck: false });
     name.setAttribute("aria-label", "Column name");
@@ -888,8 +909,29 @@ body.guest #canvasesBtn { display: none; }
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
     const type = el("select", "", { id: "type-" + aid });
     type.setAttribute("aria-label", "Column type");
-    TYPES.forEach((t) => type.appendChild(el("option", "", { value: t, textContent: t, title: t === "blob" ? "Binary data, e.g. a photo's bytes" : "" })));
-    type.addEventListener("change", () => patch("attrs", aid, { type: type.value }));
+    fillTypeSelect(type);
+    type.addEventListener("change", () => { if (type.value === "__custom") editCustomType(); else patch("attrs", aid, { type: type.value }); });
+    // "Custom…": the list turns into a small text field until you press Enter (or Esc to cancel)
+    function editCustomType() {
+      const now = state.attrs[aid] ? state.attrs[aid].type : "";
+      const inp = el("input", "typecustom", { value: TYPES.includes(now) ? "" : now, placeholder: "e.g. citext", spellcheck: false });
+      inp.setAttribute("aria-label", "Custom column type");
+      inp.title = "One word: citext, varchar(100), numeric(12,2), text[], an enum's name…";
+      let done = false;
+      const finish = (save) => {
+        if (done) return; done = true;
+        const v = inp.value.trim();
+        if (save && v) {
+          if (!isType(v)) { done = false; toast("Write the type as one word, like citext, varchar(100) or text[]."); inp.focus(); return; }
+          patch("attrs", aid, { type: normType(v) });
+        }
+        inp.replaceWith(type);
+        setTypeSelect(type, state.attrs[aid] && isType(state.attrs[aid].type) ? normType(state.attrs[aid].type) : "varchar");
+      };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); } });
+      inp.addEventListener("blur", () => finish(true));
+      type.replaceWith(inp); inp.focus();
+    }
     // "NN" = not null: the column must always have a value. Off (the default) = it may be empty (NULL).
     // Key columns are always required, so they don't show it.
     const nl = el("button", "nl", { textContent: "NN", type: "button" });
@@ -901,7 +943,7 @@ body.guest #canvasesBtn { display: none; }
     ref.setAttribute("aria-label", "Foreign key references");
     ref.addEventListener("change", () => {
       const target = state.attrs[ref.value];
-      patch("attrs", aid, target ? { ref: ref.value, type: target.type || "int" } : { ref: ref.value });
+      patch("attrs", aid, target ? { ref: ref.value, type: CSX.fkType(target.type) } : { ref: ref.value });
     });
     refWrap.append(el("span", "", { textContent: "→" }), ref);
     row.append(pk, fk, name, type, nl, x, refWrap);
@@ -1431,7 +1473,7 @@ body.guest #canvasesBtn { display: none; }
     for (const [eid, e] of tablesInOrder()) {
       out.push((e.name || "table") + " {");
       for (const [, a] of attrsOf(eid)) {
-        let line = "  " + (a.name || "column") + " " + (TYPES.includes(a.type) ? a.type : "varchar");
+        let line = "  " + (a.name || "column") + " " + (isType(a.type) ? normType(a.type) : "varchar");
         if (a.pk) line += " pk";
         else if (a.notnull) line += " not null";
         const r = a.fk && a.ref && state.attrs[a.ref];
@@ -1465,9 +1507,9 @@ body.guest #canvasesBtn { display: none; }
       if (pk.trim() && /^\s*null$/i.test(nul)) fail("\"" + name + "\" is a key column, so it can't be null.");
       const notnull = /not|nn/i.test(nul) && !pk.trim(); // "null" is the default, so it's accepted and changes nothing
       if (!IDENT.test(name)) fail("\"" + name + "\" isn't a valid column name.");
-      if (!TYPES.includes(type.toLowerCase())) fail("unknown type \"" + type + "\". Use one of: " + TYPES.join(", ") + ".");
+      if (!isType(type)) fail("\"" + type + "\" isn't a type. Use one of: " + TYPES.join(", ") + ", or a custom one written as one word like citext, varchar(100) or text[].");
       if (cur.cols.some((c) => c.name === name)) fail("table \"" + cur.name + "\" has two columns called \"" + name + "\".");
-      cur.cols.push({ name, type: type.toLowerCase(), pk: !!pk.trim(), notnull, ref: rt ? { table: rt, col: rc } : null, line: n });
+      cur.cols.push({ name, type: normType(type), pk: !!pk.trim(), notnull, ref: rt ? { table: rt, col: rc } : null, line: n });
     });
     if (cur) throw new Error("Line " + cur.line + ": table \"" + cur.name + "\" is missing its closing }.");
     for (const t of tables) for (const c of t.cols) if (c.ref) {

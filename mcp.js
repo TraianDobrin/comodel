@@ -9,7 +9,7 @@ const schema = require("./public/schema-code.js");
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const CODE_HELP = "Comodel code: one block per table.\n" +
   "  table_name {\n    column type [pk] [not null] [> other_table.column]\n  }\n" +
-  "Types: " + schema.TYPES.join(", ") + ". `pk` marks primary key columns (several = composite key; always NOT NULL). " +
+  "Types: " + schema.TYPES.join(", ") + ", or any other type written as one word (citext, varchar(100), text[]). `pk` marks primary key columns (several = composite key; always NOT NULL). " +
   "Columns can be empty (NULL) unless marked `not null`. `> table.column` makes a foreign key. Tables and columns are matched by name.";
 
 const canvasArg = { type: "string", description: "The canvas: its id (from list_canvases, or the part after /b/ in its link) or its exact name." };
