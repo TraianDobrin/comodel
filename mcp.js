@@ -7,10 +7,13 @@
 const schema = require("./public/schema-code.js");
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const CODE_HELP = "Comodel code: one block per table.\n" +
-  "  table_name {\n    column type [pk] [not null] [> other_table.column]\n  }\n" +
-  "Types: " + schema.TYPES.join(", ") + ", or any other type written as one word (citext, varchar(100), text[]). `pk` marks primary key columns (several = composite key; always NOT NULL). " +
-  "Columns can be empty (NULL) unless marked `not null`. `> table.column` makes a foreign key. Tables and columns are matched by name.";
+const CODE_HELP = "Comodel code: enum types first, then one block per table.\n" +
+  "  enum status (todo, doing, 'in review')\n" +
+  "  table_name {\n    column type [pk] [not null] [unique] [default value] [> other_table.column [on delete cascade|set null|restrict|no action|set default]]\n    [unique] index [name] (column, column)\n  }\n" +
+  "Types: " + schema.TYPES.join(", ") + ", an enum's name, or any other type written as one word (citext, varchar(100), text[]). `pk` marks primary key columns (several = composite key; always NOT NULL). " +
+  "Columns can be empty (NULL) unless marked `not null`. `unique`: no two rows share the value. `default`: a number, true/false, 'text in quotes', or a function like now() or gen_random_uuid(). " +
+  "`> table.column` makes a foreign key; `on delete` says what happens to these rows when the row they point at is deleted. `index (a, b)` speeds up lookups by those columns (`unique index` also forbids duplicates). " +
+  "Tables, columns and enums are matched by name.";
 
 const canvasArg = { type: "string", description: "The canvas: its id (from list_canvases, or the part after /b/ in its link) or its exact name." };
 const TOOLS = [
@@ -18,7 +21,7 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
   { name: "get_schema", title: "Read a canvas", description: "Read a canvas's database schema as Comodel code (tables, columns, types, keys, foreign keys).\n\n" + CODE_HELP,
     inputSchema: { type: "object", properties: { canvas: canvasArg }, required: ["canvas"], additionalProperties: false }, annotations: { readOnlyHint: true } },
-  { name: "get_sql", title: "Get SQL", description: "Get the SQL (CREATE TABLE statements) for a canvas, the same as the SQL button.",
+  { name: "get_sql", title: "Get SQL", description: "Get the PostgreSQL for a canvas (enum types, CREATE TABLE with defaults and unique columns, foreign keys with ON DELETE, indexes), the same as Export -> SQL.",
     inputSchema: { type: "object", properties: { canvas: canvasArg }, required: ["canvas"], additionalProperties: false }, annotations: { readOnlyHint: true } },
   { name: "update_schema", title: "Change a canvas", description: "Change a canvas by sending Comodel code. Everyone who has the canvas open sees the changes live. Needs edit access.\n" +
       "mode \"merge\" (default): only the tables in the code are added or changed (a table in the code replaces that table's columns); other tables stay as they are.\n" +

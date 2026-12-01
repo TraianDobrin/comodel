@@ -264,6 +264,44 @@ svg.links .tag .x { fill: var(--danger); }
 .row.inkey .nl { visibility: hidden; } /* key columns are always required */
 svg.links .rel circle.mark { fill: var(--bg); }
 .row .icon { width: 22px; height: 22px; font-size: 12px; opacity: .5; }
+.row { position: relative; }
+.row .more { position: absolute; right: 132px; top: 3px; width: 18px; height: 20px; border: 0; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1; padding: 0; cursor: pointer; opacity: 0; }
+.row:hover .more, .row .more:focus-visible, .row .more[aria-expanded="true"] { opacity: 1; }
+.row .more:hover { color: var(--ink); background: var(--accent-soft); }
+@media (hover: none) { .row .more { opacity: .6; } }
+.meta { grid-column: 3 / -1; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); padding: 0 4px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.meta[hidden] { display: none; }
+.meta:hover { color: var(--ink); }
+body.readonly .meta { cursor: default; }
+.idx { display: flex; flex-direction: column; padding: 0 0 2px; }
+.idx[hidden] { display: none; }
+.idxrow { border: 0; background: transparent; text-align: left; font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); padding: 2px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idxrow b { font-weight: 600; color: var(--accent); }
+.idxrow:hover { color: var(--ink); background: var(--accent-soft); }
+body.readonly .idxrow { cursor: default; pointer-events: none; }
+.addrow { display: flex; align-items: center; }
+.addrow .add { flex: none; }
+.addrow .add.addidx { color: var(--muted); font-weight: 400; margin-left: auto; }
+.addrow .add.addidx:hover { color: var(--accent); }
+.detpop { position: fixed; z-index: 60; width: 280px; max-width: calc(100vw - 16px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.detpop h4 { margin: 0; font: 600 13px var(--font-mono); overflow-wrap: anywhere; }
+.detpop label.f { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.detpop input[type=text], .detpop select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--bg); color: var(--ink); font: 12.5px var(--font-mono); text-transform: none; letter-spacing: 0; }
+.detpop .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.detpop .hint { font-size: 11.5px; color: var(--muted); margin: -4px 0 0; text-transform: none; letter-spacing: 0; }
+.detpop .cols { display: flex; flex-direction: column; gap: 2px; max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.detpop .cols label { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 4px; font: 12.5px var(--font-mono); cursor: pointer; }
+.detpop .cols label:hover { background: var(--accent-soft); }
+.detpop .cols .n { margin-left: auto; font-size: 11px; color: var(--accent); min-width: 1em; text-align: right; }
+.detpop .acts { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.detpop .acts .grow { flex: 1; }
+.detpop .err { color: var(--danger); font-size: 12px; min-height: 0; }
+.enumlist { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 12px; max-height: 50vh; overflow: auto; }
+.enumrow { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.enumrow input { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--bg); color: var(--ink); font: 12.5px var(--font-mono); min-width: 0; }
+.enumrow .uses { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); margin-top: -4px; }
+.enumnone { color: var(--muted); font-size: 13px; }
+@media (max-width: 520px) { .enumrow { grid-template-columns: minmax(0, 1fr) auto; } .enumrow input.vals { grid-column: 1 / -1; grid-row: 2; } .enumrow .uses { grid-column: 1 / -1; } }
 .row:hover .icon { opacity: 1; }
 .add { border: 0; background: transparent; text-align: left; padding: 6px 12px 8px; font-size: 12px; color: var(--accent); font-weight: 500; }
 .add:hover { text-decoration: underline; }
@@ -360,7 +398,7 @@ body.guest #historyBtn { display: none !important; }
 .rolebadge.view { color: var(--pk); border-color: color-mix(in srgb, var(--pk) 45%, transparent); }
 /* view-only: editing controls are hidden and the tables can't be changed */
 body.readonly #addEntity, body.readonly #linkMode, body.readonly #codeApply,
-body.readonly .card .add, body.readonly .card .icon, body.readonly .keyedit-btn, body.readonly .row .icon { display: none !important; }
+body.readonly .card .add, body.readonly .card .icon, body.readonly .keyedit-btn, body.readonly .row .icon, body.readonly .row .more { display: none !important; }
 body.readonly .card input, body.readonly .card select, body.readonly .card .pk, body.readonly .card .fk, body.readonly .card .nl { pointer-events: none; }
 body.readonly .card .head { cursor: default; }
 body.readonly .empty { display: none; }
@@ -471,7 +509,7 @@ body.guest #canvasesBtn { display: none; }
     <button class="btn primary" id="codeApply" title="Apply to the board (Ctrl+Enter)">Apply</button>
     <button class="icon" id="codeClose" title="Close" aria-label="Close code panel">&#10005;</button>
   </div>
-  <div class="codehelp">One block per table. Column: <code>name type</code>, then <code>pk</code>, <code>not null</code> if it must always have a value, and/or <code>&gt; table.column</code> for a foreign key. Any other type works too, written as one word: <code>citext</code>, <code>varchar(100)</code>, <code>text[]</code>.</div>
+  <div class="codehelp">One block per table. Column: <code>name type</code>, then any of <code>pk</code>, <code>not null</code>, <code>unique</code>, <code>default now()</code>, and <code>&gt; table.column</code> for a foreign key (add <code>on delete cascade</code> to delete along). In a table, <code>index (a, b)</code> or <code>unique index (a)</code>. Above the tables, <code>enum status (todo, done)</code> makes a type. Any other type works too, written as one word: <code>citext</code>, <code>varchar(100)</code>, <code>text[]</code>.</div>
   <div class="codestale" id="codeStale" hidden>The board changed while you were typing. <button id="codeReload">Load latest</button></div>
   <textarea id="codeText" spellcheck="false" autocomplete="off" aria-label="Schema code"></textarea>
   <div class="codemsg" id="codeMsg" role="status"></div>
@@ -551,6 +589,17 @@ body.guest #canvasesBtn { display: none; }
   </div>
   <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn" id="expDownload">Download</button><button class="btn primary" id="sqlCopy">Copy</button></div>
 </dialog>
+<dialog id="enumDlg" aria-labelledby="enumTitle">
+  <div class="dlghead"><h3 id="enumTitle">Enum types</h3><button class="icon" id="enumClose" aria-label="Close">&#10005;</button></div>
+  <p class="fmtnote">A column with an enum type can only hold one of its values, like a status that's always <code>todo</code>, <code>doing</code> or <code>done</code>. Values are separated by commas.</p>
+  <div class="enumlist" id="enumList"></div>
+  <form class="inviteform" id="enumNew">
+    <input id="enumName" maxlength="63" placeholder="Name, e.g. task_status" aria-label="New enum name" autocomplete="off" spellcheck="false">
+    <input id="enumValues" maxlength="2000" placeholder="Values, e.g. todo, doing, done" aria-label="New enum values" autocomplete="off" spellcheck="false">
+    <button class="btn primary" type="submit">Add enum</button>
+  </form>
+  <div class="sharemsg" id="enumMsg" role="status"></div>
+</dialog>
 <dialog id="verDlg" aria-labelledby="verTitle">
   <div class="dlghead"><h3 id="verTitle">Versions</h3><button class="icon" id="verClose" aria-label="Close">&#10005;</button></div>
   <p class="fmtnote">Save the canvas as a named version before a big change. Compare any two to see what changed, with the migration SQL (ALTER TABLE …) for your database, or go back to one.</p>
@@ -605,13 +654,31 @@ body.guest #canvasesBtn { display: none; }
       list.forEach((t) => g.appendChild(el("option", "", { value: t, textContent: t, title: CSX.TYPE_HINTS[t] || "" })));
       sel.appendChild(g);
     }
+    const enums = el("optgroup"); enums.label = "Enums"; enums.dataset.enums = "1";
+    sel.appendChild(enums); fillEnumOptions(sel);
     const custom = el("optgroup"); custom.label = "Custom"; custom.dataset.custom = "1";
-    custom.appendChild(el("option", "", { value: "__custom", textContent: "Custom…", title: "Type any other type: citext, varchar(100), text[], an enum's name…" }));
+    custom.appendChild(el("option", "", { value: "__custom", textContent: "Custom…", title: "Type any other type: citext, varchar(100), text[]…" }));
     sel.appendChild(custom);
+  }
+  // the canvas's enum types, plus "Enum types…" to make or edit them
+  const enumNames = () => Object.values(state.enums || {}).map((e) => e && e.name).filter(Boolean).sort();
+  function fillEnumOptions(sel) {
+    const g = sel.querySelector("optgroup[data-enums]"); if (!g) return;
+    g.textContent = "";
+    for (const n of enumNames()) g.appendChild(el("option", "", { value: n, textContent: n, title: "Enum: " + ((Object.values(state.enums).find((e) => e.name === n) || {}).values || []).join(", ") }));
+    g.appendChild(el("option", "", { value: "__enums", textContent: enumNames().length ? "Enum types…" : "New enum…", title: "Make or edit enum types" }));
+  }
+  function enumsChanged() {
+    for (const c of Object.values(cards)) for (const [aid, r] of Object.entries(c.rows)) {
+      if (document.activeElement === r.type) continue;
+      fillEnumOptions(r.type);
+      const a = state.attrs[aid]; if (a) setTypeSelect(r.type, isType(a.type) ? normType(a.type) : "varchar");
+    }
+    if ($("enumDlg").open) renderEnums();
   }
   // a custom type gets its own option, so the list can show it
   function setTypeSelect(sel, value) {
-    if (!TYPES.includes(value)) {
+    if (!TYPES.includes(value) && !enumNames().includes(value)) {
       const group = sel.querySelector("optgroup[data-custom]");
       if (![...sel.options].some((o) => o.value === value)) group.insertBefore(el("option", "", { value, textContent: value, title: "Custom type" }), group.lastChild);
     }
@@ -622,7 +689,7 @@ body.guest #canvasesBtn { display: none; }
   const $ = (id) => document.getElementById(id);
   const canvas = $("canvas"), world = $("world"), svg = $("links");
 
-  const state = { entities: {}, attrs: {}, links: {}, comments: {} };
+  const state = { entities: {}, attrs: {}, links: {}, enums: {}, comments: {} };
   const remoteDrag = {};      // entityId -> {x,y} from a friend currently dragging
   let localDrag = null;       // {id,x,y}
   let linkFrom = null, linkModeOn = false;
@@ -790,7 +857,22 @@ body.guest #canvasesBtn { display: none; }
       const colNote = String(a.note || "").trim();
       r.name.classList.toggle("hasnote", !!colNote); r.name.title = colNote;
       if (a.fk && document.activeElement !== r.ref) fillRefOptions(r.ref, aid, a.ref);
+      // details line: default, unique, on delete
+      const bits = [];
+      if (String(a.default || "").trim()) bits.push("= " + String(a.default).trim());
+      if (a.unique && !a.pk) bits.push("unique");
+      if (a.fk && a.onDelete) bits.push("on delete " + a.onDelete);
+      r.meta.hidden = !bits.length; r.meta.textContent = bits.join(" · "); r.meta.title = bits.length ? bits.join(" · ") + (canEdit() ? " (click to change)" : "") : "";
     });
+    // indexes
+    const ixs = (Array.isArray(ent.indexes) ? ent.indexes : []).map((ix, i) => ({ ix, i, cols: (ix.cols || []).map((cid) => state.attrs[cid] && state.attrs[cid].entity === id ? state.attrs[cid].name || "column" : null).filter(Boolean) })).filter((x) => x.cols.length);
+    c.idx.textContent = ""; c.idx.hidden = !ixs.length;
+    for (const { ix, i, cols } of ixs) {
+      const b = el("button", "idxrow", { type: "button", title: canEdit() ? "Edit this index" : "" });
+      b.append(el("b", "", { textContent: ix.unique ? "unique index" : "index" }), document.createTextNode(" " + (ix.name ? ix.name + " " : "") + "(" + cols.join(", ") + ")"));
+      b.addEventListener("click", (e) => { e.stopPropagation(); openIndexEditor(id, i, b); });
+      c.idx.appendChild(b);
+    }
     // Key columns: tinted, joined by one bar when the key is composite.
     const keyIdx = list.map(([, a]) => !!a.pk);
     list.forEach(([aid, a], i) => {
@@ -918,6 +1000,183 @@ body.guest #canvasesBtn { display: none; }
     document.removeEventListener("pointerdown", colOutside, true); document.removeEventListener("keydown", colKey, true);
   }
 
+  // ---------- small floating panels (column details, index editor) ----------
+  let pop = null, popAnchor = null;
+  function openPop(box, anchor) {
+    closePop();
+    pop = box; popAnchor = anchor;
+    box.classList.add("detpop"); box.setAttribute("role", "dialog");
+    document.body.appendChild(box);
+    const r = anchor.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, r.left - 20)) + "px";
+    box.style.top = Math.max(8, r.bottom + box.offsetHeight + 12 > innerHeight ? r.top - box.offsetHeight - 6 : r.bottom + 6) + "px";
+    if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "true");
+    setTimeout(() => { document.addEventListener("pointerdown", popOutside, true); document.addEventListener("keydown", popKey, true); });
+    const first = box.querySelector("input, select, button"); if (first) first.focus();
+  }
+  function popOutside(e) { if (pop && !pop.contains(e.target)) closePop(); }
+  function popKey(e) { if (e.key === "Escape" && pop) { e.stopPropagation(); const a = popAnchor; closePop(); if (a && a.isConnected) a.focus(); } }
+  function closePop() {
+    if (!pop) return;
+    if (popAnchor && popAnchor.hasAttribute("aria-expanded")) popAnchor.setAttribute("aria-expanded", "false");
+    pop.remove(); pop = null; popAnchor = null;
+    document.removeEventListener("pointerdown", popOutside, true); document.removeEventListener("keydown", popKey, true);
+  }
+  const ON_DELETE_LABEL = { "": "No action (the default): the delete is refused while rows point at it",
+    cascade: "Cascade: delete these rows too", "set null": "Set null: empty this column", restrict: "Restrict: refuse the delete, checked at once",
+    "set default": "Set default: put this column's default in" };
+  function openColumnDetails(aid) {
+    const a = state.attrs[aid]; if (!a || !canEdit()) return;
+    const c = cards[a.entity], r = c && c.rows[aid]; if (!r) return;
+    const tname = (state.entities[a.entity] || {}).name || "table";
+    const box = el("div", "");
+    box.setAttribute("aria-label", "Details of " + tname + "." + (a.name || "column"));
+    box.appendChild(el("h4", "", { textContent: tname + "." + (a.name || "column") }));
+    // default
+    const dl = el("label", "f", { textContent: "Default value" });
+    const def = el("input", "", { type: "text", value: a.default || "", placeholder: "none", spellcheck: false, maxLength: 200 });
+    dl.appendChild(def); box.appendChild(dl);
+    box.appendChild(el("p", "hint", { textContent: "Used when a row is added without this column. A number, true/false, text (quotes optional), or a function like now() or gen_random_uuid()." }));
+    def.addEventListener("change", () => { const v = def.value.trim(); if ((state.attrs[aid].default || "") !== v) patch("attrs", aid, { default: v }); });
+    def.addEventListener("keydown", (e) => { if (e.key === "Enter") { def.dispatchEvent(new Event("change")); closePop(); r.more.focus(); } });
+    // unique
+    const ul = el("label", "chk");
+    const uq = el("input", "", { type: "checkbox", checked: !!a.unique && !a.pk, disabled: !!a.pk });
+    ul.append(uq, document.createTextNode(a.pk ? " Unique (a key column already is)" : " Unique: no two rows can have the same value"));
+    uq.addEventListener("change", () => patch("attrs", aid, { unique: uq.checked }));
+    box.appendChild(ul);
+    // on delete (foreign keys)
+    if (a.fk) {
+      const ol = el("label", "f", { textContent: "When the row it points at is deleted" });
+      const od = el("select", "");
+      for (const [v, label] of Object.entries(ON_DELETE_LABEL)) od.appendChild(el("option", "", { value: v, textContent: label }));
+      od.value = a.onDelete || "";
+      od.addEventListener("change", () => patch("attrs", aid, { onDelete: od.value }));
+      ol.appendChild(od); box.appendChild(ol);
+      if (a.notnull || a.pk) box.appendChild(el("p", "hint", { textContent: "Set null needs this column to allow empty values (turn NN off)." }));
+    }
+    const acts = el("div", "acts"); const done = el("button", "btn primary", { type: "button", textContent: "Done" });
+    done.addEventListener("click", () => { def.dispatchEvent(new Event("change")); closePop(); r.more.focus(); });
+    acts.appendChild(done); box.appendChild(acts);
+    openPop(box, r.more);
+  }
+  // Add or edit an index: tick columns in the order the index should use them.
+  function openIndexEditor(eid, i, anchor) {
+    if (!canEdit() || !state.entities[eid]) return;
+    const list = Array.isArray(state.entities[eid].indexes) ? state.entities[eid].indexes : [];
+    const cur = i >= 0 ? list[i] : null;
+    const cols = attrsOf(eid);
+    if (!cols.length) return toast("Add a column first.");
+    let picked = cur ? (cur.cols || []).filter((cid) => cols.some(([aid]) => aid === cid)) : [];
+    const box = el("div", "");
+    box.setAttribute("aria-label", cur ? "Edit index" : "New index");
+    box.appendChild(el("h4", "", { textContent: (cur ? "Index on " : "New index on ") + (state.entities[eid].name || "table") }));
+    box.appendChild(el("p", "hint", { textContent: "Makes lookups by these columns fast. Tick them in the order queries filter by." }));
+    const wrap = el("div", "cols");
+    const nums = {};
+    const paint = () => { for (const [aid] of cols) nums[aid].textContent = picked.includes(aid) ? String(picked.indexOf(aid) + 1) : ""; };
+    for (const [aid, a] of cols) {
+      const lab = el("label", "");
+      const cb = el("input", "", { type: "checkbox", checked: picked.includes(aid) });
+      cb.addEventListener("change", () => { picked = cb.checked ? [...picked, aid] : picked.filter((x) => x !== aid); paint(); });
+      nums[aid] = el("span", "n");
+      lab.append(cb, el("span", "", { textContent: a.name || "column" }), nums[aid]);
+      wrap.appendChild(lab);
+    }
+    box.appendChild(wrap); paint();
+    const ul = el("label", "chk");
+    const uq = el("input", "", { type: "checkbox", checked: !!(cur && cur.unique) });
+    ul.append(uq, document.createTextNode(" Unique: no two rows can have the same values"));
+    box.appendChild(ul);
+    const nl = el("label", "f", { textContent: "Name (optional)" });
+    const nm = el("input", "", { type: "text", value: (cur && cur.name) || "", placeholder: "made from the table and columns", spellcheck: false, maxLength: 63 });
+    nl.appendChild(nm); box.appendChild(nl);
+    const err = el("div", "err"); box.appendChild(err);
+    const acts = el("div", "acts");
+    if (cur) {
+      const rm = el("button", "btn", { type: "button", textContent: "Delete" });
+      rm.addEventListener("click", () => { patch("entities", eid, { indexes: list.filter((_, k) => k !== i) }); closePop(); });
+      acts.appendChild(rm);
+    }
+    acts.appendChild(el("span", "grow"));
+    const cancel = el("button", "btn", { type: "button", textContent: "Cancel" }); cancel.addEventListener("click", closePop);
+    const save = el("button", "btn primary", { type: "button", textContent: cur ? "Save" : "Add index" });
+    save.addEventListener("click", () => {
+      const name = nm.value.trim();
+      if (!picked.length) { err.textContent = "Tick at least one column."; return; }
+      if (name && !IDENT.test(name)) { err.textContent = "A name has letters, digits and _ only."; return; }
+      const ix = { name, unique: uq.checked, cols: picked };
+      const others = list.filter((_, k) => k !== i);
+      if (others.some((o) => (o.cols || []).join() === picked.join() && !!o.unique === uq.checked)) { err.textContent = "This table already has that index."; return; }
+      patch("entities", eid, { indexes: cur ? list.map((o, k) => (k === i ? ix : o)) : [...list, ix] });
+      closePop();
+    });
+    acts.append(cancel, save); box.appendChild(acts);
+    openPop(box, anchor);
+  }
+  // ---------- enum types ----------
+  let enumFor = null; // a column waiting for a new enum ("New enum…" from its type list)
+  function openEnums(aid) {
+    enumFor = aid || null;
+    $("enumMsg").textContent = "";
+    renderEnums();
+    if (!$("enumDlg").open) $("enumDlg").showModal();
+    if (!enumNames().length || aid) $("enumName").focus();
+  }
+  const splitEnumValues = (text) => CSX.cleanValues(String(text || "").split(/[,\n]/));
+  function renderEnums() {
+    const box = $("enumList"); box.textContent = "";
+    const ro = !canEdit();
+    $("enumNew").hidden = ro;
+    const list = Object.entries(state.enums || {}).filter(([, e]) => e && e.name).sort((x, y) => x[1].name.localeCompare(y[1].name));
+    if (!list.length) box.appendChild(el("div", "enumnone", { textContent: "No enum types yet." + (ro ? "" : " Add one below.") }));
+    for (const [id, e] of list) {
+      const row = el("div", "enumrow");
+      const name = el("input", "", { value: e.name, maxLength: 63, spellcheck: false, readOnly: ro }); name.setAttribute("aria-label", "Enum name");
+      const vals = el("input", "vals", { value: (e.values || []).join(", "), maxLength: 2000, spellcheck: false, readOnly: ro }); vals.setAttribute("aria-label", "Values of " + e.name);
+      const used = Object.values(state.attrs).filter((a) => a.type === e.name).length;
+      const rm = el("button", "icon del", { type: "button", innerHTML: "&#10005;", title: "Delete this enum" }); rm.setAttribute("aria-label", "Delete enum " + e.name);
+      rm.hidden = ro;
+      name.addEventListener("change", () => {
+        const n = name.value.trim();
+        if (n === e.name) return;
+        if (!IDENT.test(n)) { $("enumMsg").textContent = "An enum's name has letters, digits and _ only."; name.value = e.name; return; }
+        if (enumNames().includes(n) || TYPES.includes(n.toLowerCase())) { $("enumMsg").textContent = "That name is taken."; name.value = e.name; return; }
+        for (const [aid, a] of Object.entries(state.attrs)) if (a.type === e.name) patch("attrs", aid, { type: n }); // columns follow the rename
+        patch("enums", id, { name: n });
+      });
+      vals.addEventListener("change", () => {
+        const v = splitEnumValues(vals.value);
+        if (!v.length) { $("enumMsg").textContent = "An enum needs at least one value."; vals.value = (e.values || []).join(", "); return; }
+        if (v.join() !== (e.values || []).join()) patch("enums", id, { values: v });
+      });
+      rm.addEventListener("click", () => {
+        if (used && !confirm("Delete " + e.name + "? The " + used + " column" + (used === 1 ? "" : "s") + " using it become text.")) return;
+        for (const [aid, a] of Object.entries(state.attrs)) if (a.type === e.name) patch("attrs", aid, { type: "text" });
+        del("enums", id);
+      });
+      row.append(name, vals, rm);
+      row.appendChild(el("div", "uses", { textContent: used ? "Used by " + used + " column" + (used === 1 ? "" : "s") : "Not used yet" }));
+      box.appendChild(row);
+    }
+    if (enumFor && state.attrs[enumFor]) $("enumMsg").textContent = "The new enum becomes the type of " + ((state.entities[state.attrs[enumFor].entity] || {}).name || "table") + "." + (state.attrs[enumFor].name || "column") + ".";
+  }
+  $("enumNew").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!canEdit()) return;
+    const n = $("enumName").value.trim(), v = splitEnumValues($("enumValues").value);
+    if (!IDENT.test(n)) { $("enumMsg").textContent = "Give it a name: letters, digits and _, like task_status."; return; }
+    if (enumNames().includes(n) || TYPES.includes(n.toLowerCase())) { $("enumMsg").textContent = "That name is taken."; return; }
+    if (!v.length) { $("enumMsg").textContent = "Add its values, separated by commas."; return; }
+    put("enums", uid(), { name: n, values: v });
+    if (enumFor && state.attrs[enumFor]) patch("attrs", enumFor, { type: n });
+    enumFor = null;
+    $("enumName").value = ""; $("enumValues").value = ""; $("enumMsg").textContent = "Added " + n + ".";
+    renderEnums();
+  });
+  $("enumClose").addEventListener("click", () => $("enumDlg").close());
+  $("enumDlg").addEventListener("close", () => { enumFor = null; });
+
   function buildCard(id) {
     const root = el("div", "card"); root.dataset.id = id;
     const head = el("div", "head");
@@ -950,7 +1209,11 @@ body.guest #canvasesBtn { display: none; }
     const attrs = el("div", "attrs");
     const add = el("button", "add", { textContent: "+ column" });
     add.addEventListener("click", () => addAttr(id));
-    root.append(head, note, keybar, attrs, add, badge);
+    const addIdx = el("button", "add addidx", { textContent: "+ index", title: "Add an index: faster lookups by some columns (or no duplicates, if unique)" });
+    addIdx.addEventListener("click", (e) => { e.stopPropagation(); openIndexEditor(id, -1, addIdx); });
+    const idx = el("div", "idx"); idx.hidden = true;
+    const addrow = el("div", "addrow"); addrow.append(add, addIdx);
+    root.append(head, note, keybar, attrs, idx, addrow, badge);
     world.appendChild(root);
     // Clicking or tabbing into a table brings it to the front (until you work in another one).
     const front = () => { document.querySelectorAll(".card.front").forEach((x) => x !== root && x.classList.remove("front")); root.classList.add("front"); };
@@ -958,7 +1221,7 @@ body.guest #canvasesBtn { display: none; }
     root.addEventListener("focusin", front);
     enableDrag(root, head, id);
     root.addEventListener("click", () => { if (linkModeOn && linkFrom && linkFrom !== id) finishLink(id); else if (linkModeOn && !linkFrom) startLink(id); });
-    return { root, name, note, badge, keybar, keyLabel, keyPills, keyEditBtn, attrs, rows: {} };
+    return { root, name, note, badge, keybar, keyLabel, keyPills, keyEditBtn, attrs, idx, rows: {} };
   }
 
   function buildRow(aid) {
@@ -983,7 +1246,11 @@ body.guest #canvasesBtn { display: none; }
     const type = el("select", "", { id: "type-" + aid });
     type.setAttribute("aria-label", "Column type");
     fillTypeSelect(type);
-    type.addEventListener("change", () => { if (type.value === "__custom") editCustomType(); else patch("attrs", aid, { type: type.value }); });
+    type.addEventListener("change", () => {
+      if (type.value === "__custom") editCustomType();
+      else if (type.value === "__enums") { const a = state.attrs[aid]; setTypeSelect(type, a ? a.type : "varchar"); openEnums(aid); }
+      else patch("attrs", aid, { type: type.value });
+    });
     // "Custom…": the list turns into a small text field until you press Enter (or Esc to cancel)
     function editCustomType() {
       const now = state.attrs[aid] ? state.attrs[aid].type : "";
@@ -1019,8 +1286,14 @@ body.guest #canvasesBtn { display: none; }
       patch("attrs", aid, target ? { ref: ref.value, type: CSX.fkType(target.type) } : { ref: ref.value });
     });
     refWrap.append(el("span", "", { textContent: "→" }), ref);
-    row.append(pk, fk, name, type, nl, x, refWrap);
-    return { row, pk, fk, name, type, nl, ref, refWrap };
+    const more = el("button", "more", { type: "button", textContent: "⋯", title: "Column details: default value, unique, on delete" });
+    more.setAttribute("aria-label", "Column details"); more.setAttribute("aria-haspopup", "dialog"); more.setAttribute("aria-expanded", "false");
+    more.addEventListener("click", (e) => { e.stopPropagation(); openColumnDetails(aid, more); });
+    more.addEventListener("pointerdown", (e) => e.stopPropagation());
+    const meta = el("div", "meta"); meta.hidden = true;
+    meta.addEventListener("click", (e) => { if (!canEdit()) return; e.stopPropagation(); openColumnDetails(aid, more); });
+    row.append(pk, fk, name, type, nl, x, refWrap, meta, more);
+    return { row, pk, fk, name, type, nl, ref, refWrap, meta, more };
   }
 
   // Point where the line from the card centre toward (tx,ty) leaves the card box.
@@ -1541,114 +1814,20 @@ body.guest #canvasesBtn { display: none; }
   //   }
   const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const tablesInOrder = () => Object.entries(state.entities).sort((a, b) => (a[1].created || 0) - (b[1].created || 0));
-  function schemaToCode() {
-    const out = [];
-    for (const [eid, e] of tablesInOrder()) {
-      out.push((e.name || "table") + " {");
-      for (const [, a] of attrsOf(eid)) {
-        let line = "  " + (a.name || "column") + " " + (isType(a.type) ? normType(a.type) : "varchar");
-        if (a.pk) line += " pk";
-        else if (a.notnull) line += " not null";
-        const r = a.fk && a.ref && state.attrs[a.ref];
-        if (r && state.entities[r.entity]) line += " > " + state.entities[r.entity].name + "." + r.name;
-        out.push(line);
-      }
-      out.push("}", "");
-    }
-    return out.join("\n").trimEnd() + "\n";
-  }
-  // Returns { tables: [{name, line, cols: [{name, type, pk, ref:{table,col}|null, line}]}] } or throws "Line N: ..."
-  function parseCode(text) {
-    const tables = [], seen = new Set();
-    let cur = null;
-    text.split("\n").forEach((raw, i) => {
-      const n = i + 1, line = raw.replace(/\/\/.*$|#.*$/, "").trim();
-      if (!line) return;
-      const fail = (m) => { throw new Error("Line " + n + ": " + m); };
-      if (line === "}") { if (!cur) fail("there's a } without a table before it."); cur = null; return; }
-      const open = line.match(/^([^\s{]+)\s*\{\s*$/);
-      if (open) {
-        if (cur) fail("table \"" + cur.name + "\" isn't closed with } before \"" + open[1] + "\" starts.");
-        if (!IDENT.test(open[1])) fail("\"" + open[1] + "\" isn't a valid table name (letters, digits, _).");
-        if (seen.has(open[1])) fail("there are two tables called \"" + open[1] + "\".");
-        seen.add(open[1]); cur = { name: open[1], line: n, cols: [] }; tables.push(cur); return;
-      }
-      if (!cur) fail("expected a table like  users {  but found \"" + line + "\".");
-      const m = line.match(/^(\S+)\s+(\S+)((?:\s+pk)?)((?:\s+(?:not\s+null|notnull|nn|null))?)\s*(?:>\s*([A-Za-z0-9_]+)\.([A-Za-z0-9_]+))?\s*$/i);
-      if (!m) fail("expected  name type [pk] [not null] [> table.column]  but found \"" + line + "\".");
-      const [, name, type, pk, nul, rt, rc] = m;
-      if (pk.trim() && /^\s*null$/i.test(nul)) fail("\"" + name + "\" is a key column, so it can't be null.");
-      const notnull = /not|nn/i.test(nul) && !pk.trim(); // "null" is the default, so it's accepted and changes nothing
-      if (!IDENT.test(name)) fail("\"" + name + "\" isn't a valid column name.");
-      if (!isType(type)) fail("\"" + type + "\" isn't a type. Use one of: " + TYPES.join(", ") + ", or a custom one written as one word like citext, varchar(100) or text[].");
-      if (cur.cols.some((c) => c.name === name)) fail("table \"" + cur.name + "\" has two columns called \"" + name + "\".");
-      cur.cols.push({ name, type: normType(type), pk: !!pk.trim(), notnull, ref: rt ? { table: rt, col: rc } : null, line: n });
-    });
-    if (cur) throw new Error("Line " + cur.line + ": table \"" + cur.name + "\" is missing its closing }.");
-    for (const t of tables) for (const c of t.cols) if (c.ref) {
-      const tt = tables.find((x) => x.name === c.ref.table);
-      if (!tt) throw new Error("Line " + c.line + ": \"" + c.ref.table + "\" isn't a table in the code.");
-      if (!tt.cols.some((x) => x.name === c.ref.col)) throw new Error("Line " + c.line + ": table \"" + c.ref.table + "\" has no column \"" + c.ref.col + "\".");
-    }
-    return tables;
-  }
-  // Turn the parsed code into the smallest set of board changes. Tables and columns are matched by name,
+  // Written and read by public/schema-code.js (the same code the MCP and imports use).
+  function schemaToCode() { return CSX.schemaToCode(state); }
+  function parseCode(text) { return CSX.parseCode(text); }
+  // Turn the code into the smallest set of board changes (one Ctrl+Z step). Tables and columns are matched by name,
   // so positions are kept; a table renamed in the code counts as removed + added.
   function applyCode() {
     if (!canEdit()) return codeMessage("You can only view this canvas, so the code can't be applied.", "err");
-    let tables;
-    try { tables = parseCode($("codeText").value); }
+    let plan;
+    try { plan = CSX.planCode(state, parseCode($("codeText").value)); }
     catch (e) { return codeMessage(e.message, "err"); }
-    const byName = {}; for (const [eid, e] of Object.entries(state.entities)) byName[e.name] = eid;
-    const ops = { add: 0, change: 0, remove: 0 };
-    // ids first, so foreign keys can point at new columns
-    const eidOf = {}, aidOf = {};
-    let nx = null, ny = 0, created = Date.now();
-    for (const t of tables) {
-      eidOf[t.name] = byName[t.name] || null;
-      const existing = eidOf[t.name] ? Object.fromEntries(attrsOf(eidOf[t.name]).map(([aid, a]) => [a.name, aid])) : {};
-      for (const c of t.cols) aidOf[t.name + "." + c.name] = existing[c.name] || null;
-    }
-    // where to put new tables: a column to the right of everything
-    if (tables.some((t) => !eidOf[t.name])) {
-      nx = 0; for (const id of Object.keys(cards)) nx = Math.max(nx, posOf(id).x + CARD_W);
-      nx = snap(nx + 120); ny = 40;
-    }
-    for (const t of tables) {
-      if (!eidOf[t.name]) {
-        eidOf[t.name] = uid();
-        put("entities", eidOf[t.name], { name: t.name, x: nx, y: ny, created: created++ });
-        ny = snap(ny + 60 + 34 * Math.max(1, t.cols.length) + 60); ops.add++;
-      }
-      for (const c of t.cols) if (!aidOf[t.name + "." + c.name]) aidOf[t.name + "." + c.name] = uid() + "n";
-    }
-    for (const t of tables) {
-      const eid = eidOf[t.name];
-      const before = attrsOf(eid).map(([aid]) => aid); // current visual order
-      const orderChanged = t.cols.some((c, i) => before[i] !== aidOf[t.name + "." + c.name]) || before.length !== t.cols.length;
-      t.cols.forEach((c, order) => {
-        const aid = aidOf[t.name + "." + c.name];
-        const want = { entity: eid, name: c.name, type: c.type, pk: c.pk, notnull: c.notnull, order, fk: !!c.ref, ref: c.ref ? aidOf[c.ref.table + "." + c.ref.col] : "" };
-        const have = state.attrs[aid];
-        if (!have) { put("attrs", aid, want); ops.add++; return; }
-        const diff = {};
-        if (have.type !== want.type) diff.type = want.type;
-        if (!!have.pk !== want.pk) diff.pk = want.pk;
-        if (!!have.notnull !== want.notnull) diff.notnull = want.notnull;
-        if (!!have.fk !== want.fk || (want.fk && have.ref !== want.ref)) { diff.fk = want.fk; diff.ref = want.ref; }
-        if (orderChanged && have.order !== order) diff.order = order; // only renumber when the order really changed
-        if (Object.keys(diff).length) { patch("attrs", aid, diff); if (Object.keys(diff).some((k) => k !== "order")) ops.change++; }
-      });
-      // columns removed from the code
-      const keep = new Set(t.cols.map((c) => aidOf[t.name + "." + c.name]));
-      for (const [aid] of attrsOf(eid)) if (!keep.has(aid)) { del("attrs", aid); ops.remove++; }
-    }
-    // tables removed from the code (with their columns and hand-drawn links)
-    const keepT = new Set(tables.map((t) => eidOf[t.name]));
-    for (const eid of Object.keys(state.entities)) if (!keepT.has(eid)) { deleteEntity(eid); ops.remove++; }
+    for (const op of plan.ops) { if (op.action === "set") put(op.col, op.id, op.data); else if (op.action === "patch") patch(op.col, op.id, op.data); else if (op.action === "delete") del(op.col, op.id); }
     codeDirty = false; codeShown = schemaToCode(); $("codeText").value = codeShown; $("codeStale").hidden = true;
-    const total = ops.add + ops.change + ops.remove;
-    codeMessage(total ? "Applied: " + [ops.add && ops.add + " added", ops.change && ops.change + " changed", ops.remove && ops.remove + " removed"].filter(Boolean).join(", ") + "." : "No changes.", "ok");
+    const total = plan.added + plan.changed + plan.removed;
+    codeMessage(total ? "Applied: " + [plan.added && plan.added + " added", plan.changed && plan.changed + " changed", plan.removed && plan.removed + " removed"].filter(Boolean).join(", ") + "." : "No changes.", "ok");
   }
   function codeMessage(text, kind) { const m = $("codeMsg"); m.textContent = text; m.className = "codemsg" + (kind ? " " + kind : ""); }
   function codeBoardChanged() {
@@ -1752,7 +1931,7 @@ body.guest #canvasesBtn { display: none; }
       const head = root.querySelector(".head"), hb = rel(head), hs = cs(head);
       // content ends at the last column (the "+ column" button isn't drawn)
       let bottom = hb.y + hb.h;
-      const parts = [c.note, c.keybar, ...[...c.attrs.children]].filter((e) => e && !e.hidden && cs(e).display !== "none");
+      const parts = [c.note, c.keybar, ...[...c.attrs.children], ...[...c.idx.children]].filter((e) => e && !e.hidden && cs(e).display !== "none" && !c.idx.hidden);
       for (const e of parts) { const r = rel(e); bottom = Math.max(bottom, r.y + r.h); for (const ref of e.querySelectorAll(".ref")) if (!ref.hidden) { const rr = rel(ref); bottom = Math.max(bottom, rr.y + rr.h); } }
       const h = Math.ceil(bottom + 6);
       const card = add(g, "rect", { x: 0.5, y: 0.5, width: w - 1, height: h - 1, rx: rad, fill: rs.backgroundColor, stroke: rs.borderTopColor });
@@ -1781,8 +1960,10 @@ body.guest #canvasesBtn { display: none; }
         add(g, "text", { x: nameX, y: mid(r.name), ...textAttrs(nst) }, fit(r.name.value, nst, typeEnd - typeW - 10 - nameX));
         add(g, "text", { x: typeEnd, y: mid(r.type), "text-anchor": "end", ...textAttrs(tst) }, typeText);
         if (r.nl.classList.contains("yes") && cs(r.nl).visibility !== "hidden") { const st = cs(r.nl); add(g, "text", { x: w - 13, y: mid(r.nl), "text-anchor": "middle", ...textAttrs(st) }, r.nl.textContent); }
+        if (!r.meta.hidden) { const st = cs(r.meta), b = rel(r.meta); add(g, "text", { x: b.x + parseFloat(st.paddingLeft), y: b.y + b.h / 2, ...textAttrs(st) }, fit(r.meta.textContent, st, w - b.x - 12)); }
         if (!r.refWrap.hidden) { const st = cs(r.refWrap), b = rel(r.refWrap); const to = r.ref.selectedOptions[0] ? r.ref.selectedOptions[0].textContent : ""; add(g, "text", { x: b.x + parseFloat(st.paddingLeft), y: b.y + b.h / 2, ...textAttrs(st) }, fit("→ " + to, st, w - b.x - 10)); }
       }
+      if (!c.idx.hidden) for (const ib of c.idx.children) { const st = cs(ib), b = rel(ib); add(g, "text", { x: b.x + parseFloat(st.paddingLeft), y: b.y + b.h / 2, ...textAttrs(st) }, fit(ib.textContent, st, w - 24)); }
       x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x + w); y2 = Math.max(y2, p.y + h);
     }
     const pad = 32, X = Math.floor(x1 - pad), Y = Math.floor(y1 - pad), W = Math.ceil(x2 - x1 + pad * 2), H = Math.ceil(y2 - y1 + pad * 2 + 10);
@@ -1835,7 +2016,7 @@ body.guest #canvasesBtn { display: none; }
   const EXPORTS = {
     sql: { label: "SQL", ext: "sql", note: "CREATE TABLE statements for your database.", make: () => buildSql() },
     dbml: { label: "DBML", ext: "dbml", note: "For dbdiagram.io and other DBML tools.", make: () => CF.toDbml(CS.tablesOf(state)) || "// Add a table first\n" },
-    code: { label: "Comodel code", ext: "txt", note: "The same text as the Code panel; import it into any canvas.", make: () => CF.toCode(CS.tablesOf(state)) || "// Add a table first\n" },
+    code: { label: "Comodel code", ext: "txt", note: "The same text as the Code panel; import it into any canvas.", make: () => CS.schemaToCode(state) || "// Add a table first\n" },
     image: { label: "Image", note: "A picture of the diagram for docs, slides and chats. PNG for pasting anywhere, SVG stays sharp at any size." },
   };
   let expFmt = "sql";
@@ -1891,6 +2072,7 @@ body.guest #canvasesBtn { display: none; }
     const notes = [];
     const names = {}; for (const e of Object.values(state.entities)) names[e.name] = (names[e.name] || 0) + 1;
     const tables = r.tables.map((t) => ({ ...t, cols: t.cols.map((c) => ({ ...c })) }));
+    tables.enums = r.tables.enums || [];
     for (const t of tables) for (const c of t.cols) if (c.ref) {
       const inImport = tables.find((x) => x.name === c.ref.table);
       let ok = inImport ? inImport.cols.some((x) => x.name === c.ref.col) : false;
@@ -2677,7 +2859,8 @@ body.guest #canvasesBtn { display: none; }
         if (msg.board) showBoardName(msg.board.name);
         showDraft(msg.state.draft);
         applyRole(msg.role || "admin");
-        state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {}; state.comments = msg.state.comments || {};
+        state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {}; state.enums = msg.state.enums || {}; state.comments = msg.state.comments || {};
+        enumsChanged();
         commentsChanged();
         render();
         if (!fittedOnce) { fittedOnce = true; setTimeout(fitAll, 0); } // open showing the whole schema
@@ -2688,6 +2871,7 @@ body.guest #canvasesBtn { display: none; }
         if (isDraft && msg.col !== "comments") showDraft({ expires: new Date(Date.now() + draftDays * 86400000).toISOString(), days: draftDays }); // a change moves the date
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
         if (msg.col === "comments") commentsChanged();
+        if (msg.col === "enums") enumsChanged();
         scheduleRender(); // many changes at once (an import, an AI edit) redraw once
       } else if (msg.type === "drag") {
         markActive(msg.by);

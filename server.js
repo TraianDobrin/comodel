@@ -41,12 +41,12 @@ const DEMO_CANVAS = /^[A-Za-z0-9_-]{1,40}$/.test(process.env.DEMO_CANVAS || "") 
 const GOOGLE_CLIENT_ID = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(process.env.GOOGLE_CLIENT_ID || "") ? process.env.GOOGLE_CLIENT_ID : "";
 const CANONICAL_HOST = /^[a-z0-9.-]+$/i.test(process.env.CANONICAL_HOST || "") ? process.env.CANONICAL_HOST.toLowerCase() : "";
 const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
-const COLS = ["entities", "attrs", "links"];
+const COLS = ["entities", "attrs", "links", "enums"]; // enums: enum types ({ name, values }) used as column types
 // Drafts ("Try it, no account"): a canvas made without an account, opened only by the browser that holds its secret
 // key (only a hash of it is stored, in data.draft.key). It's deleted DRAFT_DAYS after its last change, unless
 // someone signs in and claims it (it then becomes their normal canvas). Limits keep a draft from growing huge.
 const DRAFT_DAYS = 30;
-const DRAFT_LIMITS = { entities: 300, attrs: 5000, links: 2000 };
+const DRAFT_LIMITS = { entities: 300, attrs: 5000, links: 2000, enums: 100 };
 const draftKeyOk = (st, key) => !!(st && st.draft && typeof key === "string" && key.length >= 20 && key.length <= 100 && crypto.createHash("sha256").update(key).digest("hex") === st.draft.key);
 // what the page sees of a draft: never the key's hash, only when it gets deleted
 const draftInfo = (st) => st.draft ? { expires: new Date(Date.parse(st.draft.touched || st.draft.created_at || Date.now()) + DRAFT_DAYS * 86400000).toISOString(), days: DRAFT_DAYS } : null;
@@ -496,7 +496,7 @@ function applyOps(b, ops, user) {
 // ---- versions: named snapshots of a canvas (tables, columns, links, positions) ----
 // Supabase table canvas_versions (supabase-versions.sql); locally BOARDS_DIR/versions.json.
 const MAX_VERSIONS = 50;
-const snapshotOf = (st) => JSON.parse(JSON.stringify({ entities: st.entities || {}, attrs: st.attrs || {}, links: st.links || {} }));
+const snapshotOf = (st) => JSON.parse(JSON.stringify({ entities: st.entities || {}, attrs: st.attrs || {}, links: st.links || {}, enums: st.enums || {} }));
 const versionRow = (r) => ({ id: r.id, name: r.name, created_by: r.created_by || null, created_at: r.created_at });
 const versions = supabase ? {
   async list(canvas) { return (await supabase("GET", `canvas_versions?canvas_id=eq.${encodeURIComponent(canvas)}&select=id,name,created_by,created_at&order=created_at.desc`)).map(versionRow); },

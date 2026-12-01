@@ -143,6 +143,34 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
   (hstore, an enum) as custom types. Migrations turn an existing column into auto-increment with an identity column
   (serial only exists when a column is made).
 
+## Defaults, unique, on delete, indexes, enums
+- **Column details** (the `⋯` that appears on a column on hover): a **default value** (a number, true/false, text,
+  or a function like `now()` / `gen_random_uuid()`), **unique**, and for a foreign key **what happens on delete**
+  (cascade, set null, restrict, set default; none = the database's default). What's set shows in a small line under
+  the column (`= now() · unique · on delete cascade`); click it to change. Saved on the column as `default`, `unique`,
+  `onDelete`.
+- **Indexes**: **+ index** at the bottom of a table; tick columns in the order queries use them, optionally unique and
+  named (default name: PostgreSQL's own, `table_col_idx`). Listed at the bottom of the table; click one to edit or
+  delete it. Saved on the table as `indexes: [{ name, unique, cols: [column ids] }]`, so renaming a column keeps them.
+- **Enum types**: in a column's type list, **New enum… / Enum types…** opens a dialog to add, rename (columns follow)
+  and edit them. Kept in the canvas's `enums` collection (`{ name, values }`), live for everyone, and in versions.
+- **Comodel code**: `enum status (todo, doing, done)` above the tables; in a column `unique`, `default 'x'`,
+  `> table.column on delete cascade`; in a table `index (a, b)` / `unique index name (a)`.
+- **SQL**: `CREATE TYPE … AS ENUM` first, `DEFAULT` and `UNIQUE` in the tables, `ON DELETE` on the foreign keys,
+  `CREATE [UNIQUE] INDEX` at the end. A default is written as an expression only when it clearly is one (number,
+  'text', true/false/null, CURRENT_TIMESTAMP, a function call, (…), or any of these ::cast) and nothing in it could
+  end the statement; anything else is quoted as text, so a default typed by a collaborator can't add SQL to your export.
+- **Migrations** handle all of it: defaults set/dropped (dropped and set again around a type change), unique
+  constraints, ON DELETE changes (the foreign key is replaced), indexes added/changed/dropped, new enums, new enum values
+  (`ALTER TYPE … ADD VALUE … BEFORE …`); removing or renaming an enum value can't be done by PostgreSQL in place, so the
+  migration explains the manual steps instead.
+- **Import** reads them from SQL (pg_dump: `DEFAULT … ::type`, `ALTER … SET DEFAULT nextval(…)` → serial,
+  `CREATE TYPE … AS ENUM`, `CREATE [UNIQUE] INDEX`, `UNIQUE (…)`, `ON DELETE`; MySQL: `AUTO_INCREMENT` → serial,
+  inline `ENUM('a','b')` → an enum type, `KEY` / `UNIQUE KEY`) and DBML (`Enum`, `default:`, `unique`, `increment`,
+  `indexes { }`, `Ref … [delete: cascade]`). Indexes on expressions (`lower(email)`) are skipped with a note.
+- Checked on PostgreSQL 16 (PGlite): exports run and behave (defaults fill in, unique rejects duplicates, cascade
+  deletes), and every migration ends exactly like a fresh build.
+
 ## SQL details (PostgreSQL)
 - Export SQL creates every table first and adds the foreign keys afterwards (like pg_dump), so table order and tables
   that point at each other never matter. Columns that point at another table's whole composite key are one foreign key.
