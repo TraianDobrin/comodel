@@ -1027,13 +1027,12 @@ const server = http.createServer(async (req, res) => {
     return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
       "Sitemap: https://" + (CANONICAL_HOST || req.headers.host) + "/sitemap.xml", ""].join("\n"));
   }
-  // The one public page worth listing, with the date it last changed (the landing page file's date on this server).
+  // The one public page worth listing. No <lastmod>: the file's date changes with every deploy even when the page
+  // doesn't, and Google learns to ignore dates that move like that.
   if (p === "/sitemap.xml") {
-    let lastmod = new Date().toISOString().slice(0, 10);
-    try { lastmod = fs.statSync(path.join(__dirname, "public", "landing.html")).mtime.toISOString().slice(0, 10); } catch {}
     res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
     return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-      "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + "/</loc>\n    <lastmod>" + lastmod + "</lastmod>\n  </url>\n</urlset>\n");
+      "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + "/</loc>\n  </url>\n</urlset>\n");
   }
   // Canvases, the Canvases list and Stats are never shown in search results, even when a link to one is public
   // (robots.txt only asks crawlers not to visit; this tells them not to list it either).
@@ -1041,7 +1040,7 @@ const server = http.createServer(async (req, res) => {
   if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { noIndex(); logPage(req, res, "board"); return serveFile(res, "index.html"); }
   if (p === "/boards" || p === "/boards/") { noIndex(); logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
   if (p === "/try" || p === "/try/") { noIndex(); logPage(req, res, "try"); return serveFile(res, "try.html"); }
-  if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }
+  if (p === "/login" || p === "/login/") { noIndex(); logPage(req, res, "login"); return serveFile(res, "login.html"); }
   if (p === "/stats" || p === "/stats/") { noIndex(); visitorOf(req, res); return serveFile(res, "stats.html"); }
   return serveFile(res, p.slice(1));
 });
