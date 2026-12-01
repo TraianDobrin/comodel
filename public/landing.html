@@ -369,6 +369,14 @@ footer a { color: var(--muted); }
 
 <script>
   SBTheme.mount(document.getElementById("themePick"));
+  // after "Delete account": a short note, then a clean address
+  if (/[?&]deleted=1\b/.test(location.search)) {
+    const n = document.createElement("div"); n.setAttribute("role", "status");
+    n.textContent = "Your account was deleted. Thanks for trying Comodel.";
+    n.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:50;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.18);font-size:14px;max-width:calc(100vw - 32px)";
+    document.body.appendChild(n); setTimeout(() => n.remove(), 7000);
+    history.replaceState(null, "", "/");
+  }
   document.getElementById("year").textContent = new Date().getFullYear();
   // "See an example": a canvas shared with anyone who has the link (set DEMO_CANVAS on the server).
   const demo = (window.SB_CONFIG || {}).demo;

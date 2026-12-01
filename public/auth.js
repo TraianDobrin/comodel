@@ -68,7 +68,7 @@
   })) });
   Object.defineProperty(api, "ready", { get: () => readyP || (readyP = api.signedIn.then(async (session) => ({ session, profile: await loadProfile(session) }))) });
   api.profileIfSignedIn = () => api.session.then(async (s) => (s ? { session: s, profile: await loadProfile(s) } : null));
-  client.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") toLogin(); });
+  client.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT" && !api.leaving) toLogin(); });
   api.signOut = async () => { await client.auth.signOut(); toLogin(); };
 
   // ---------- drafts made without an account: kept in this browser as { canvasId: secretKey } ----------
@@ -122,7 +122,8 @@
   .acct-pass { display: flex; flex-direction: column; gap: 8px; }
   .acct-pass input { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--bg); color: var(--ink); font: inherit; }
   .acct-link { border: 0; background: transparent; color: var(--accent); padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; align-self: flex-start; }
-  .acct-link:hover { text-decoration: underline; }`;
+  .acct-link:hover { text-decoration: underline; }
+  .acct-link.danger { color: var(--danger, #b3261e); }`;
   // ---------- AI access (MCP): personal access tokens + setup for AI assistants ----------
   const aiCss = `
   .ai-dlg { width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 32px); border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.3); font: 13.5px/1.5 var(--font-body, system-ui); }
@@ -154,7 +155,10 @@
   .ai-dlg .a-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
   .ai-dlg .a-btn:disabled { opacity: .6; cursor: default; }
   .ai-msg { min-height: 1.2em; font-size: 12.5px; color: var(--accent); }
-  .ai-msg.err { color: var(--danger, #b3261e); }`;
+  .ai-msg.err { color: var(--danger, #b3261e); }
+  .ai-dlg .a-btn.danger { background: var(--danger, #b3261e); border-color: var(--danger, #b3261e); color: #fff; font-weight: 600; }
+  .ai-dlg ul.del-list { margin: 0; padding-left: 18px; color: var(--ink); max-height: 150px; overflow: auto; }
+  .ai-dlg input.del-confirm { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: var(--bg); color: var(--ink); font: inherit; width: 100%; box-sizing: border-box; }`;
   let aiDlg = null;
   function aiEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function aiBtn(text, cls) { const b = aiEl("button", cls || "a-btn", text); b.type = "button"; return b; }
@@ -245,6 +249,57 @@
   }
   api.openAiAccess = openAiDialog;
 
+  // ---------- delete your account ----------
+  let delDlg = null;
+  async function openDeleteDialog() {
+    if (!document.getElementById("ai-css")) { const st = document.createElement("style"); st.id = "ai-css"; st.textContent = aiCss; document.head.appendChild(st); }
+    if (!delDlg) { delDlg = aiEl("dialog", "ai-dlg"); delDlg.setAttribute("aria-labelledby", "del-title"); document.body.appendChild(delDlg); delDlg.addEventListener("click", (e) => { if (e.target === delDlg) delDlg.close(); }); }
+    const box = aiEl("div", "ai-in");
+    const head = aiEl("div", "ai-head"); const h = aiEl("h3", "", "Delete your account"); h.id = "del-title";
+    const x = aiBtn("✕", "ai-x"); x.setAttribute("aria-label", "Close"); x.addEventListener("click", () => delDlg.close());
+    head.append(h, x);
+    const plan = aiEl("div", ""); plan.appendChild(aiEl("p", "", "Checking your canvases…"));
+    const after = aiEl("p", "", "Your comments on shared canvases stay, signed “Deleted user”. Your AI access tokens stop working. This can't be undone.");
+    const lab = aiEl("label", "", "Type DELETE to confirm"); lab.style.cssText = "font-size:12px;color:var(--muted)";
+    const conf = aiEl("input", "del-confirm"); conf.id = "del-confirm"; conf.autocomplete = "off"; conf.spellcheck = false; lab.htmlFor = "del-confirm";
+    const msg = aiEl("div", "ai-msg"); msg.setAttribute("role", "status");
+    const acts = aiEl("div", "acct-row"); acts.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
+    const cancel = aiBtn("Cancel"); cancel.addEventListener("click", () => delDlg.close());
+    const go = aiBtn("Delete my account", "a-btn danger"); go.disabled = true;
+    acts.append(cancel, go);
+    box.append(head, plan, after, lab, conf, msg, acts);
+    delDlg.textContent = ""; delDlg.appendChild(box);
+    if (!delDlg.open) delDlg.showModal();
+    conf.focus();
+    conf.addEventListener("input", () => { go.disabled = conf.value.trim().toUpperCase() !== "DELETE"; });
+    conf.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); });
+    // what will happen
+    try {
+      const r = await api.authFetch("/api/me/delete");
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "");
+      plan.textContent = "";
+      const list = (title, items, line) => { if (!items.length) return; plan.appendChild(aiEl("h4", "", title)); const ul = aiEl("ul", "del-list"); items.forEach((it) => ul.appendChild(aiEl("li", "", line(it)))); plan.appendChild(ul); };
+      list("Deleted with your account (only you are on " + (j.deletes.length === 1 ? "it" : "them") + ")", j.deletes, (c) => c.name);
+      list("You'll leave (the others keep " + (j.leaves.length === 1 ? "it" : "them") + ")", j.leaves, (c) => c.name + (c.heirName ? " (" + c.heirName + " becomes admin)" : ""));
+      if (!j.deletes.length && !j.leaves.length) plan.appendChild(aiEl("p", "", "You're not on any canvas."));
+      if (j.deletes.length) plan.appendChild(aiEl("p", "", "Want to keep something? Export it first (Export → SQL or Comodel code), or share it with someone."));
+    } catch (e) { plan.textContent = ""; plan.appendChild(aiEl("p", "", "Couldn't list your canvases. Canvases only you are on are deleted with your account; on shared ones you're removed.")); }
+    go.addEventListener("click", async () => {
+      go.disabled = true; cancel.disabled = true; msg.className = "ai-msg"; msg.textContent = "Deleting…";
+      try {
+        const r = await fetch("/api/me", { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await api.token()) }, body: JSON.stringify({ confirm: "delete" }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Couldn't delete your account.");
+        api.leaving = true; // signing out below shouldn't send you to the sign-in page
+        try { localStorage.removeItem("comodel-drafts"); } catch (e) {}
+        await client.auth.signOut({ scope: "local" }).catch(() => {});
+        location.replace("/?home&deleted=1");
+      } catch (e) { msg.className = "ai-msg err"; msg.textContent = e.message; go.disabled = false; cancel.disabled = false; }
+    });
+  }
+  api.openDeleteAccount = openDeleteDialog;
+
   api.mountMenu = (host, opts = {}) => {
     if (!host || !api.profile) return;
     if (!document.getElementById("acct-css")) { const s = document.createElement("style"); s.id = "acct-css"; s.textContent = css; document.head.appendChild(s); }
@@ -302,7 +357,9 @@
     // AI assistants (MCP): tokens and setup, in a window of its own
     const aiLink = document.createElement("button"); aiLink.type = "button"; aiLink.className = "acct-link"; aiLink.textContent = "AI access (MCP)…";
     aiLink.addEventListener("click", () => { open(false); openAiDialog(); });
-    menu.append(top, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, document.createElement("hr"), pass, aiLink, msg, row);
+    const delLink = document.createElement("button"); delLink.type = "button"; delLink.className = "acct-link danger"; delLink.textContent = "Delete account…";
+    delLink.addEventListener("click", () => { open(false); openDeleteDialog(); });
+    menu.append(top, document.createElement("hr"), nameLabel, nameIn, colorLabel, colors, document.createElement("hr"), pass, aiLink, delLink, msg, row);
     host.append(btn, menu);
     const fill = () => {
       whoName.textContent = api.profile.display_name; whoMail.textContent = api.profile.email || "";

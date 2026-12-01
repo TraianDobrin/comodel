@@ -228,6 +228,33 @@ not change. Sign-in with OAuth (for adding Comodel as a connector inside claude.
 Open http://localhost:3000. Locally the board is saved to `schema.json`.
 The first time there's no saved board, it starts from `seed-schema.json` (the Tadah schema).
 
+## Tests
+    npm test                 # everything (about 2 minutes)
+    npm test -- formats      # only files whose name contains "formats"
+
+`tests/` holds about 330 checks; nothing touches the real Supabase project. The server tests start an in-memory
+fake of Supabase (Auth + the tables) and a real server against it; the SQL tests run on PostgreSQL 16 in memory
+(PGlite, a dev dependency).
+- `access` sharing, roles, invites, links, guests, who's here, AI access (MCP), versions, comments
+- `account` deleting an account · `drafts` Try it without an account
+- `formats`, `rich-formats` import and export (SQL from Postgres/MySQL/SQLite/SQL Server, DBML, Comodel code)
+- `postgres`, `postgres-rich` Export SQL and migrations on a real PostgreSQL: they run, and a migrated database ends
+  up exactly like a fresh build
+
+GitHub runs them on every push (`.github/workflows/test.yml`; results under the repository's Actions tab).
+
+## Deleting an account
+Profile menu → **Delete account…** lists what will happen and asks you to type DELETE. Canvases only you are on are
+deleted; on shared ones you're removed, and if you were the only admin the longest-standing member (editors first)
+becomes admin. Your comments stay, signed "Deleted user"; your AI tokens stop at once. Last, the sign-in account is
+deleted with Supabase's admin API (secret key), which also removes your profile and requests (on delete cascade).
+`GET /api/me/delete` is the preview, `DELETE /api/me` with `{ "confirm": "delete" }` does it.
+
+## Security notes
+- Every table has row-level security on and no policies: only the server (secret key) reads and writes them.
+- `supabase-security.sql`: the `rls_auto_enable` helper can't be called through the API.
+- Supabase Auth → "Leaked password protection" (HaveIBeenPwned) is worth turning on where the plan allows it.
+
 ## Deploy to Render (free) with Supabase saving
 Render's free servers lose their files on every restart, so the board is saved in Supabase instead.
 

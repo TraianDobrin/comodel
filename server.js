@@ -445,6 +445,85 @@ async function refreshAccess(canvas, uid) {
   if (changed) sendPeers(b);
 }
 
+// ---- deleting an account ----
+// Canvases only this person is on are deleted. On shared ones they're removed; if they were the only admin, the
+// member who has been there longest (editors first) becomes admin. Their comments stay, signed "Deleted user".
+// Last, the sign-in account itself is deleted in Supabase Auth, which also removes their profile, AI tokens and
+// requests (on delete cascade) and blanks their name on versions and visit counts (on delete set null).
+async function accountPlan(uid) {
+  const mine = await access.memberships(uid);
+  if (supabase) { // canvases from older versions that recorded only an owner
+    const owned = await supabase("GET", `boards?data->>owner=eq.${uid}&select=id`);
+    for (const b of owned) if (!mine.some((m) => m.canvas === b.id) && !(await access.members(b.id)).length) mine.push({ canvas: b.id, role: "admin" });
+  }
+  const names = Object.fromEntries((await store.list(mine.map((m) => m.canvas))).map((b) => [b.id, b.name]));
+  const deletes = [], leaves = [];
+  for (const m of mine) {
+    if (!names[m.canvas]) continue;
+    const others = (await access.members(m.canvas)).filter((x) => x.id !== uid);
+    if (!others.length) { deletes.push({ id: m.canvas, name: names[m.canvas] }); continue; }
+    let heir = null;
+    if (m.role === "admin" && !others.some((x) => x.role === "admin")) heir = others.find((x) => x.role === "edit") || others[0];
+    leaves.push({ id: m.canvas, name: names[m.canvas], heir: heir ? heir.id : null });
+  }
+  if (leaves.some((l) => l.heir)) {
+    const who = await access.profiles(leaves.filter((l) => l.heir).map((l) => l.heir));
+    for (const l of leaves) if (l.heir) l.heirName = (who[l.heir] || {}).name || "another member";
+  }
+  return { deletes, leaves };
+}
+const DELETED_USER = { id: "deleted", name: "Deleted user", color: "#6b7785", avatar: null };
+function forgetComments(b, uid) {
+  const cm = b.state.comments || {}; const changed = [];
+  const fix = (who) => (who && who.id === uid ? { ...DELETED_USER } : who);
+  for (const [id, t] of Object.entries(cm)) {
+    const before = JSON.stringify(t);
+    t.author = fix(t.author); t.resolvedBy = fix(t.resolvedBy);
+    t.mentions = (t.mentions || []).filter((x) => x !== uid);
+    for (const r of t.replies || []) { r.author = fix(r.author); r.mentions = (r.mentions || []).filter((x) => x !== uid); }
+    if (JSON.stringify(t) !== before) changed.push(id);
+  }
+  return changed;
+}
+async function deleteAccount(user) {
+  const uid = user.id;
+  const plan = await accountPlan(uid);
+  for (const c of plan.deletes) {
+    const b = boards.get(c.id);
+    if (b) { b.deleted = true; clearTimeout(b.timer); clearTimeout(b.unloadTimer); }
+    await store.remove(c.id);
+    if (!supaAccess) await fileAccess.removeCanvas(c.id);
+    if (b) { b.clients.forEach((x) => { send(x, { type: "deleted" }); x.close(); }); boards.delete(c.id); }
+  }
+  for (const c of plan.leaves) {
+    if (c.heir) await access.setMember(c.id, c.heir, "admin", null);
+    await access.removeMember(c.id, uid);
+    await access.removeRequest(c.id, uid);
+    const b = await getBoard(c.id);
+    if (b) {
+      const changed = forgetComments(b, uid);
+      const wasOwner = b.state.owner === uid;
+      if (wasOwner) b.state.owner = c.heir || null;
+      if (changed.length || wasOwner) save(b);
+      for (const id of changed) broadcast(b, { type: "op", action: "set", col: "comments", id, doc: b.state.comments[id], by: null });
+      if (!b.clients.size) scheduleUnload(b);
+      if (c.heir) await refreshAccess(c.id, c.heir);
+    }
+  }
+  // their AI tokens stop at once on this server, and so do their open connections
+  for (const t of await tokens.list(uid)) await tokens.revoke(uid, t.id);
+  forgetTokens();
+  for (const [tok, hit] of tokenCache) if (hit.user && hit.user.id === uid) tokenCache.delete(tok);
+  profileTtl.delete(uid);
+  for (const b of boards.values()) for (const c of b.clients) if (c.user && c.user.id === uid) { send(c, { type: "no_access", reason: "removed" }); c.close(); }
+  // the sign-in account itself (Supabase Auth admin API, with the secret key)
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(uid)}`, { method: "DELETE",
+    headers: { apikey: SUPABASE_KEY, ...(SUPABASE_KEY.startsWith("eyJ") ? { Authorization: "Bearer " + SUPABASE_KEY } : {}) } });
+  if (!r.ok && r.status !== 404) throw new Error("Supabase Auth delete failed (" + r.status + "): " + (await r.text()).slice(0, 300));
+  console.log("Account deleted: " + plan.deletes.length + " canvas(es) deleted, left " + plan.leaves.length + ".");
+  return { deleted: true, canvasesDeleted: plan.deletes.length, canvasesLeft: plan.leaves.length };
+}
+
 // ---- canvases for a person (Canvases page and MCP) ----
 async function canvasesOf(user) {
   if (!AUTH) return (await store.list()).map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: "admin" }));
@@ -909,6 +988,20 @@ const server = http.createServer(async (req, res) => {
       }
     }
     return sendJson(res, 405, { error: "Not allowed." });
+  }
+
+  // Delete your account. GET /api/me/delete shows what will happen; DELETE /api/me (body { confirm: "delete" }) does it.
+  if (p === "/api/me/delete" && req.method === "GET") {
+    if (!AUTH) return sendJson(res, 400, { error: "Accounts are off." });
+    const user = await requireUser(req, res); if (!user) return;
+    try { return sendJson(res, 200, await accountPlan(user.id)); } catch (e) { return fail(res, e, "Couldn't look up your canvases."); }
+  }
+  if (p === "/api/me" && req.method === "DELETE") {
+    if (!AUTH || !supabase) return sendJson(res, 400, { error: "Accounts can only be deleted when the server uses Supabase." });
+    const body = await readBody(req);
+    if (String(body.confirm || "").toLowerCase() !== "delete") return sendJson(res, 400, { error: "Type DELETE to confirm." });
+    const user = await requireUser(req, res); if (!user) return;
+    try { return sendJson(res, 200, await deleteAccount(user)); } catch (e) { return fail(res, e, "Couldn't delete your account. Nothing that was already removed comes back; try again, or write to support@comodel.app."); }
   }
 
   // Site stats (site admins only).
