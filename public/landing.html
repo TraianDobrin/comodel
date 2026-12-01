@@ -26,7 +26,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <script>
   // Already signed in on this browser? Go straight to your canvases (Supabase keeps the session in localStorage).
-  try { for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i))) { location.replace("/boards"); break; } } catch (e) {}
+  // comodel.app/?home shows this page anyway.
+  try { if (!/[?&]home\b/.test(location.search)) for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i))) { location.replace("/boards"); break; } } catch (e) {}
 </script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -101,6 +102,20 @@ h1 em { font-style: normal; color: var(--accent); }
 .mock .relhi { fill: none; stroke: var(--accent); stroke-width: 2; }
 .mock .dots { fill: var(--grid); }
 .mock .tag { font: 600 10.5px var(--font-body); fill: #fff; }
+.mock .badge { fill: var(--accent); }
+.mock .badgetxt { font: 700 10px var(--font-body); fill: var(--surface); }
+.mock .bubble { fill: var(--surface); stroke: var(--line); filter: drop-shadow(0 4px 10px rgba(0,0,0,.12)); }
+.mock .bubtxt { font: 11px var(--font-body); fill: var(--ink); }
+.mock .bubwho { font-weight: 600; }
+.mock .bubsub { fill: var(--muted); }
+.mock .cur { transition: transform 1.1s cubic-bezier(.45,0,.2,1); }
+/* the moving preview */
+.mock.anim .later { transform-box: fill-box; transform-origin: center; transition: opacity .45s ease, transform .45s cubic-bezier(.2,.8,.3,1.2); }
+.mock.anim .later:not(.on) { opacity: 0; transform: translateY(6px); }
+.mock.anim .pop.later:not(.on) { transform: scale(.6); }
+.mock.anim .draw.later { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .9s cubic-bezier(.45,0,.2,1); }
+.mock.anim .draw.later:not(.on) { opacity: 1; transform: none; stroke-dashoffset: 1; }
+.mock.snap, .mock.snap * { transition: none !important; }
 
 /* sections */
 section { padding: 56px 0; }
@@ -116,6 +131,15 @@ h2 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 36px); lett
 .steps li::before { counter-increment: step; content: "0" counter(step); display: block; font: 500 13px var(--font-mono); color: var(--accent); margin-bottom: 6px; }
 .steps b { display: block; font-family: var(--font-display); font-size: 18px; margin-bottom: 4px; }
 .steps span { color: var(--muted); font-size: 14.5px; }
+.specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; }
+.specs > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.specs dt { font: 500 13px/1.6 var(--font-mono); color: var(--accent); }
+.specs dd { margin: 0; color: var(--muted); font-size: 14.5px; }
+.price { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px 28px; }
+.price b { display: block; font: 500 13px var(--font-mono); color: var(--accent); }
+.price .amount { display: block; font: 700 40px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 4px 0 6px; }
+.price p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.price .fine { font-size: 13.5px; border-left: 2px solid var(--line); padding-left: 18px; }
 .closing { text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 48px 24px; background-image: radial-gradient(var(--grid) 1px, transparent 1px); background-size: 22px 22px; }
 .closing h2 { margin: 0 auto 12px; }
 .closing p { color: var(--muted); margin: 0 auto 24px; max-width: 32em; }
@@ -131,7 +155,10 @@ footer a { color: var(--muted); }
   .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
-  .features, .steps { grid-template-columns: minmax(0, 1fr); }
+  .features, .steps, .specs { grid-template-columns: minmax(0, 1fr); }
+  .specs > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .price { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
+  .price .fine { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 14px; }
   .top .signin { display: none; }
   .hero .ctas .btn { flex: 1 1 100%; }
   section { padding: 40px 0; }
@@ -173,59 +200,75 @@ footer a { color: var(--muted); }
           <b>Team project</b><span class="live">live</span>
           <span class="who" aria-hidden="true"><span style="background:#7a4fd1">A</span><span style="background:#c2410c">B</span><span style="background:#0d7480">Y</span></span>
         </div>
-        <svg class="mock" viewBox="0 0 640 380" role="img" aria-hidden="true">
+        <svg class="mock" id="demo" viewBox="0 0 640 380" role="img" aria-hidden="true">
           <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="dots"/></pattern></defs>
           <rect width="640" height="380" fill="url(#dots)"/>
 
-          <!-- relationship lines (crow's foot = many, bar = one) -->
-          <path class="relhi" d="M396 209 C430 209 416 69 450 69"/>
-          <path class="relhi" d="M406 209 L396 203 M406 209 L396 209 M406 209 L396 215 M442 63 L442 75"/>
-          <path class="rel" d="M226 231 C200 231 210 85 184 85"/>
-          <path class="rel" d="M216 231 L226 225 M216 231 L226 231 M216 231 L226 237 M192 79 L192 91"/>
-          <path class="rel" d="M450 295 C416 295 416 69 450 69"/>
-          <path class="rel" d="M440 295 L450 289 M440 295 L450 295 M440 295 L450 301"/>
+          <!-- relationship lines: they draw themselves (crow's foot = many, bar = one) -->
+          <path class="relhi draw later" id="l-pm-proj" pathLength="1" d="M396 209 C430 209 416 69 450 69"/>
+          <path class="relhi mk later" id="m-pm-proj" d="M406 209 L396 203 M406 209 L396 209 M406 209 L396 215 M442 63 L442 75"/>
+          <path class="rel draw later" id="l-pm-user" pathLength="1" d="M226 231 C200 231 210 85 184 85"/>
+          <path class="rel mk later" id="m-pm-user" d="M216 231 L226 225 M216 231 L226 231 M216 231 L226 237 M192 79 L192 91"/>
+          <path class="rel draw later" id="l-task-proj" pathLength="1" d="M450 295 C416 295 416 69 450 69"/>
+          <path class="rel mk later" id="m-task-proj" d="M440 295 L450 289 M440 295 L450 295 M440 295 L450 301"/>
 
           <!-- users -->
-          <rect class="card" x="24" y="44" width="160" height="104" rx="8"/>
-          <text class="tname" x="36" y="64">users</text>
-          <line class="sep" x1="24" y1="74" x2="184" y2="74"/>
-          <rect class="pkrow" x="25" y="74.5" width="158" height="21.5"/>
-          <text class="pk" x="34" y="89">PK</text><text class="col" x="56" y="89">id</text><text class="typ" x="174" y="89" text-anchor="end">uuid</text>
-          <text class="col" x="56" y="111">name</text><text class="typ" x="174" y="111" text-anchor="end">text</text>
-          <text class="col" x="56" y="133">email</text><text class="typ" x="174" y="133" text-anchor="end">text</text>
+          <g class="tbl" id="t-users">
+            <rect class="card" x="24" y="44" width="160" height="104" rx="8"/>
+            <text class="tname" x="36" y="64">users</text>
+            <line class="sep" x1="24" y1="74" x2="184" y2="74"/>
+            <rect class="pkrow" x="25" y="74.5" width="158" height="21.5"/>
+            <g class="r"><text class="pk" x="34" y="89">PK</text><text class="col" x="56" y="89">id</text><text class="typ" x="174" y="89" text-anchor="end">uuid</text></g>
+            <g class="r"><text class="col" x="56" y="111">name</text><text class="typ" x="174" y="111" text-anchor="end">text</text></g>
+            <g class="r"><text class="col" x="56" y="133">email</text><text class="typ" x="174" y="133" text-anchor="end">text</text></g>
+          </g>
 
           <!-- projects -->
-          <rect class="card" x="450" y="28" width="160" height="104" rx="8"/>
-          <text class="tname" x="462" y="48">projects</text>
-          <line class="sep" x1="450" y1="58" x2="610" y2="58"/>
-          <rect class="pkrow" x="451" y="58.5" width="158" height="21.5"/>
-          <text class="pk" x="460" y="73">PK</text><text class="col" x="482" y="73">id</text><text class="typ" x="600" y="73" text-anchor="end">uuid</text>
-          <text class="col" x="482" y="95">name</text><text class="typ" x="600" y="95" text-anchor="end">text</text>
-          <text class="col" x="482" y="117">status</text><text class="typ" x="600" y="117" text-anchor="end">text</text>
+          <g class="tbl" id="t-projects">
+            <rect class="card" x="450" y="28" width="160" height="104" rx="8"/>
+            <text class="tname" x="462" y="48">projects</text>
+            <line class="sep" x1="450" y1="58" x2="610" y2="58"/>
+            <rect class="pkrow" x="451" y="58.5" width="158" height="21.5"/>
+            <g class="r"><text class="pk" x="460" y="73">PK</text><text class="col" x="482" y="73">id</text><text class="typ" x="600" y="73" text-anchor="end">uuid</text></g>
+            <g class="r"><text class="col" x="482" y="95">name</text><text class="typ" x="600" y="95" text-anchor="end">text</text></g>
+            <g class="r"><text class="col" x="482" y="117">status</text><text class="typ" x="600" y="117" text-anchor="end">text</text></g>
+          </g>
 
-          <!-- project_members: composite key -->
-          <rect class="card" x="226" y="168" width="170" height="104" rx="8"/>
-          <text class="tname" x="238" y="188">project_members</text>
-          <line class="sep" x1="226" y1="198" x2="396" y2="198"/>
-          <rect class="pkrow" x="227" y="198.5" width="168" height="43.5"/>
-          <text class="pk" x="236" y="213">PK</text><text class="col" x="258" y="213">project_id</text><text class="typ" x="386" y="213" text-anchor="end">uuid</text>
-          <text class="pk" x="236" y="235">PK</text><text class="col" x="258" y="235">user_id</text><text class="typ" x="386" y="235" text-anchor="end">uuid</text>
-          <text class="col" x="258" y="257">role</text><text class="typ" x="386" y="257" text-anchor="end">text</text>
+          <!-- project_members (composite key): Ana adds it -->
+          <g class="tbl later" id="t-pm">
+            <rect class="card" x="226" y="168" width="170" height="104" rx="8"/>
+            <text class="tname" x="238" y="188">project_members</text>
+            <line class="sep" x1="226" y1="198" x2="396" y2="198"/>
+            <rect class="pkrow r later" x="227" y="198.5" width="168" height="43.5"/>
+            <g class="r later"><text class="pk" x="236" y="213">PK</text><text class="col" x="258" y="213">project_id</text><text class="typ" x="386" y="213" text-anchor="end">uuid</text></g>
+            <g class="r later"><text class="pk" x="236" y="235">PK</text><text class="col" x="258" y="235">user_id</text><text class="typ" x="386" y="235" text-anchor="end">uuid</text></g>
+            <g class="r later"><text class="col" x="258" y="257">role</text><text class="typ" x="386" y="257" text-anchor="end">text</text></g>
+          </g>
 
-          <!-- tasks -->
-          <rect class="card" x="450" y="232" width="160" height="126" rx="8"/>
-          <text class="tname" x="462" y="252">tasks</text>
-          <line class="sep" x1="450" y1="262" x2="610" y2="262"/>
-          <rect class="pkrow" x="451" y="262.5" width="158" height="21.5"/>
-          <text class="pk" x="460" y="277">PK</text><text class="col" x="482" y="277">id</text><text class="typ" x="600" y="277" text-anchor="end">uuid</text>
-          <text class="fk" x="460" y="299">FK</text><text class="col" x="482" y="299">project_id</text><text class="typ" x="600" y="299" text-anchor="end">uuid</text>
-          <text class="col" x="482" y="321">title</text><text class="typ" x="600" y="321" text-anchor="end">text</text>
-          <text class="col" x="482" y="343">done</text><text class="typ" x="600" y="343" text-anchor="end">boolean</text>
+          <!-- tasks: Ana adds it, Ben comments on it -->
+          <g class="tbl later" id="t-tasks">
+            <rect class="card" x="450" y="232" width="160" height="126" rx="8"/>
+            <text class="tname" x="462" y="252">tasks</text>
+            <line class="sep" x1="450" y1="262" x2="610" y2="262"/>
+            <rect class="pkrow r later" x="451" y="262.5" width="158" height="21.5"/>
+            <g class="r later"><text class="pk" x="460" y="277">PK</text><text class="col" x="482" y="277">id</text><text class="typ" x="600" y="277" text-anchor="end">uuid</text></g>
+            <g class="r later"><text class="fk" x="460" y="299">FK</text><text class="col" x="482" y="299">project_id</text><text class="typ" x="600" y="299" text-anchor="end">uuid</text></g>
+            <g class="r later"><text class="col" x="482" y="321">title</text><text class="typ" x="600" y="321" text-anchor="end">text</text></g>
+            <g class="r later"><text class="col" x="482" y="343">done</text><text class="typ" x="600" y="343" text-anchor="end">boolean</text></g>
+          </g>
 
-          <!-- two people working on it -->
-          <g transform="translate(334 286)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#7a4fd1" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+          <!-- Ben's comment: a badge on the table's corner and a short bubble -->
+          <g class="pop later" id="c-badge"><rect x="598" y="223" width="20" height="18" rx="9" class="badge"/><text x="608" y="236" text-anchor="middle" class="badgetxt">1</text></g>
+          <g class="pop later" id="c-bubble">
+            <rect x="276" y="298" width="132" height="42" rx="10" class="bubble"/>
+            <text x="288" y="315" class="bubtxt"><tspan class="bubwho">Ben</tspan><tspan class="bubsub"> · tasks.done</tspan></text>
+            <text x="288" y="331" class="bubtxt">make it required?</text>
+          </g>
+
+          <!-- the two people (cursors glide) -->
+          <g class="cur" id="cur-ana" style="transform: translate(530px, 160px)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#7a4fd1" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
             <rect x="12" y="18" width="38" height="18" rx="9" fill="#7a4fd1"/><text class="tag" x="31" y="31" text-anchor="middle">Ana</text></g>
-          <g transform="translate(112 170)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#c2410c" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+          <g class="cur" id="cur-ben" style="transform: translate(214px, 296px)"><path d="M0 0 L0 16 L4.5 12 L8 19 L10.5 18 L7 11 L13 11 Z" fill="#c2410c" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
             <rect x="12" y="18" width="38" height="18" rx="9" fill="#c2410c"/><text class="tag" x="31" y="31" text-anchor="middle">Ben</text></g>
         </svg>
       </div>
@@ -263,6 +306,19 @@ footer a { color: var(--muted); }
 
   <section>
     <div class="wrap">
+      <p class="kicker">The details</p>
+      <h2>What goes in, what comes out.</h2>
+      <dl class="specs">
+        <div><dt>Import</dt><dd>Start from a schema you already have: paste a SQL script from PostgreSQL, MySQL, SQLite or SQL Server, or DBML.</dd></div>
+        <div><dt>Export</dt><dd>PostgreSQL SQL with tables, keys and relationships, ready to run. Also DBML and plain-text code.</dd></div>
+        <div><dt>Version history</dt><dd>Save versions as you go, compare any two, and get the PostgreSQL migration between them.</dd></div>
+        <div><dt>Comments</dt><dd>Leave notes on tables and columns, reply, and resolve them when they're settled.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
       <p class="kicker">How it works</p>
       <h2>From blank canvas to shared schema in a minute.</h2>
       <ol class="steps">
@@ -270,6 +326,21 @@ footer a { color: var(--muted); }
         <li><b>Make a canvas</b><span>Sketch your tables and how they relate.</span></li>
         <li><b>Bring your team</b><span>Share the link or invite people, and design it together.</span></li>
       </ol>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <div class="wrap">
+      <p class="kicker">Pricing</p>
+      <h2>Free while in beta.</h2>
+      <div class="price">
+        <div>
+          <b>Beta</b>
+          <span class="amount">€0</span>
+          <p>Every feature, for you and everyone you invite. No card needed.</p>
+        </div>
+        <p class="fine">If paid plans come later, you'll hear about it well before anything changes, and you can always export your models.</p>
+      </div>
     </div>
   </section>
 
@@ -288,6 +359,8 @@ footer a { color: var(--muted); }
   <div class="wrap">
     <span>&copy; <span id="year"></span> Comodel</span>
     <span class="grow"></span>
+    <a href="#pricing">Pricing</a>
+    <a href="mailto:support@comodel.app">support@comodel.app</a>
     <a href="/login?next=%2Fboards">Sign in</a>
     <a href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Create account</a>
   </div>
@@ -299,6 +372,72 @@ footer a { color: var(--muted); }
   // "See an example": a canvas shared with anyone who has the link (set DEMO_CANVAS on the server).
   const demo = (window.SB_CONFIG || {}).demo;
   if (demo) { const b = document.getElementById("demoBtn"); b.href = "/b/" + encodeURIComponent(demo); b.hidden = false; }
+
+  // Hero preview: Ana adds tables, Ben links them, Ana adds tasks, Ben leaves a comment, then it starts over.
+  // Runs only while it's on screen and the tab is visible; with reduced motion the finished picture stays.
+  (function () {
+    const svg = document.getElementById("demo");
+    if (!svg || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const $ = (id) => document.getElementById(id);
+    const on = (id) => $(id).classList.add("on");
+    const rows = (id) => Array.from($(id).querySelectorAll(".r"));
+    const move = (who, x, y) => { $("cur-" + who).style.transform = "translate(" + x + "px, " + y + "px)"; };
+    const steps = [];
+    const at = (ms, fn) => steps.push([ms, fn]);
+
+    // Ana adds project_members, row by row
+    at(300, () => move("ana", 300, 186));
+    at(1450, () => on("t-pm"));
+    rows("t-pm").forEach((r, k) => at(1800 + k * 300, () => { r.classList.add("on"); if (k) move("ana", 330, 186 + k * 22); }));
+    // Ben links it to users, then to projects
+    at(2800, () => move("ben", 222, 232));
+    at(3800, () => { on("l-pm-user"); move("ben", 188, 86); });
+    at(4700, () => on("m-pm-user"));
+    at(4900, () => move("ben", 398, 210));
+    at(5900, () => { on("l-pm-proj"); move("ben", 452, 72); });
+    at(6800, () => { on("m-pm-proj"); move("ben", 300, 110); });
+    // meanwhile Ana adds tasks and links it to projects
+    at(5100, () => move("ana", 470, 246));
+    at(6100, () => on("t-tasks"));
+    rows("t-tasks").forEach((r, k) => at(6400 + k * 260, () => r.classList.add("on")));
+    at(7600, () => move("ana", 452, 296));
+    at(8500, () => { on("l-task-proj"); move("ana", 456, 76); });
+    at(9400, () => { on("m-task-proj"); move("ana", 530, 160); });
+    // Ben comments on tasks.done
+    at(9200, () => move("ben", 214, 296));
+    at(10400, () => on("c-bubble"));
+    at(10900, () => on("c-badge"));
+    // everything new fades away, and it starts again
+    at(14200, () => svg.querySelectorAll(".later.on").forEach((el) => el.classList.remove("on")));
+    const LOOP = 15200;
+
+    let timers = [], running = false, seen = false;
+    function reset() {
+      svg.classList.add("snap");
+      svg.querySelectorAll(".later").forEach((el) => el.classList.remove("on"));
+      move("ana", 530, 160); move("ben", 214, 296);
+      svg.getBoundingClientRect(); // apply without transitions
+      svg.classList.remove("snap");
+    }
+    function play() {
+      reset();
+      timers = steps.map(([ms, fn]) => setTimeout(fn, ms));
+      timers.push(setTimeout(play, LOOP));
+    }
+    function sync() {
+      const want = seen && !document.hidden;
+      if (want === running) return;
+      running = want;
+      timers.forEach(clearTimeout); timers = [];
+      if (want) play();
+    }
+    svg.classList.add("anim");
+    reset();
+    if ("IntersectionObserver" in window) new IntersectionObserver((e) => { seen = e[0].isIntersecting; sync(); }, { threshold: 0.25 }).observe(svg);
+    else seen = true;
+    document.addEventListener("visibilitychange", sync);
+    sync();
+  })();
 </script>
 </body>
 </html>
