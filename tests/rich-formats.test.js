@@ -105,5 +105,20 @@ const plan2 = S.planCode(st, S.parseCode(S.schemaToCode(st)));
 check("applying the canvas's own code changes nothing", plan2.ops.length === 0, plan2.ops);
 const plan3 = S.planCode(st, S.parseCode(code.replace("points int default 0", "points int default 5").replace(", 'it''s done')", ", 'it''s done', archived)").replace("  unique index tasks_points_uq (points)\n", "")));
 check("editing the code changes just the default, the enum and the index", plan3.ops.length === 3 && plan3.changed === 3, plan3.ops);
+
+console.log("Names with dashes in Comodel code");
+const dash = "achievements {\n  id uuid pk\n  icon-path text\n}\nuser-badges {\n  badge-id uuid > achievements.id\n  index by-badge (badge-id)\n}\n";
+let strictMsg = ""; try { S.parseCode(dash); } catch (e) { strictMsg = e.message; }
+check("Code panel (strict): the error names the line and the fix", strictMsg === 'Line 3: "icon-path" isn\'t a valid column name: use letters, digits and _ only, like icon_path.', strictMsg);
+const fixed = S.parseCode(dash, { fixNames: true });
+const both = S.parseCode("achievements {\n  id uuid pk\n  icon-path text\n  icon_path text\n  index (icon-path)\n}\nbadges {\n  a text > achievements.icon-path\n  b text > achievements.icon_path\n}\n", { fixNames: true });
+check("import: icon-path next to icon_path becomes icon_path_2 (the valid name keeps its own); references and indexes follow", S.tablesToCode(both).includes("  icon_path_2 text\n  icon_path text\n  index (icon_path_2)") && both[1].cols[0].ref.col === "icon_path_2" && both[1].cols[1].ref.col === "icon_path" && /icon_path was taken/.test(both.notes.join()), [S.tablesToCode(both), both.notes]);
+const bad = { entities: { e: { name: "my-table", created: 1 }, f: { name: "other", created: 2 } }, attrs: { a1: { entity: "e", name: "icon-path", type: "text", order: 0 }, a2: { entity: "e", name: "icon_path", type: "text", order: 1 }, a3: { entity: "e", name: "icon_path", type: "int", order: 2 }, b1: { entity: "f", name: "x", type: "text", fk: true, ref: "a1", order: 0 } }, links: {}, enums: {} };
+const badCode = S.schemaToCode(bad);
+check("a canvas with bad and repeated names exports code that reads back, with unique valid names", (() => { try { S.parseCode(badCode); return true; } catch (e) { return e.message; } })() === true && /my_table \{\n  icon_path_2 text\n  icon_path text\n  icon_path_3 int/.test(badCode) && /x text > my_table\.icon_path_2/.test(badCode), badCode);
+check("…and the same names in its SQL (no two columns called icon_path)", (S.buildSql(bad).match(/^  icon_path TEXT,$/gm) || []).length === 1 && /REFERENCES my_table\(icon_path_2\)/.test(S.buildSql(bad)), S.buildSql(bad));
+const fixPlan = S.planCode(bad, S.parseCode(badCode));
+check("applying that code renames them in place (nothing deleted or re-added)", fixPlan.ops.every((o) => o.action === "patch") && fixPlan.ops.length === 3, fixPlan.ops);
+check("import: names fixed (table, column, reference, index) with a note each", S.tablesToCode(fixed).includes("icon_path text") && fixed[1].name === "user_badges" && fixed[1].cols[0].name === "badge_id" && fixed[1].indexes[0].name === "by_badge" && fixed[1].indexes[0].cols[0] === "badge_id" && fixed.notes.length === 4, [S.tablesToCode(fixed), fixed.notes]);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

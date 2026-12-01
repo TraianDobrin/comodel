@@ -100,26 +100,53 @@ function tablesToCode(tables) {
 // Returns [{ name, line, cols: [{ name, type, pk, notnull, unique, default, ref: {table, col} | null, onDelete, line }],
 // indexes: [{ name, cols, unique }] }] with .enums = [{ name, values }], or throws "Line N: ..."
 // opts.refs === false: check only the code itself, not that foreign keys point at tables in it (for merging).
+// opts.fixNames: names that aren't letters, digits and _ (icon-path, 1st) are fixed (icon_path, _1st) and listed in
+// .notes, as SQL and DBML imports do; otherwise they're an error that says how to fix them.
+const asIdent = (s) => { const v = String(s || "").replace(/[^A-Za-z0-9_]/g, "_") || "x"; return /^[0-9]/.test(v) ? "_" + v : v; };
+// Names -> valid and unique ones, in the same order. Names that are already valid keep theirs; the others are fixed
+// (icon-path -> icon_path), and get _2, _3… when that's taken (icon-path next to icon_path -> icon_path_2).
+function uniqueNames(raws) {
+  const out = new Array(raws.length), taken = new Set();
+  raws.forEach((r, i) => { if (IDENT.test(r || "") && !taken.has(r)) { out[i] = r; taken.add(r); } });
+  raws.forEach((r, i) => { if (out[i]) return; const base = asIdent(r || "x"); let n = base, k = 2; while (taken.has(n)) n = base + "_" + k++; out[i] = n; taken.add(n); });
+  return out;
+}
+// The names a canvas's tables and columns are written with (valid and unique, even if someone typed "icon-path").
+function canvasNames(st) {
+  const ents = tablesInOrder(st), table = {}, col = {};
+  uniqueNames(ents.map(([, e]) => e.name || "table")).forEach((n, i) => { table[ents[i][0]] = n; });
+  for (const [eid] of ents) { const as = attrsOf(st, eid); uniqueNames(as.map(([, a]) => a.name || "column")).forEach((n, i) => { col[as[i][0]] = n; }); }
+  return { table, col };
+}
 // a // or # comment, but not inside 'quotes' (a default like 'a#b' stays whole)
 function stripComment(raw) { let q = false; for (let i = 0; i < raw.length; i++) { const ch = raw[i]; if (ch === "'") q = !q; else if (!q && (ch === "#" || (ch === "/" && raw[i + 1] === "/"))) return raw.slice(0, i); } return raw; }
 function parseCode(text, opts = {}) {
-  const tables = [], seen = new Set(), enums = [];
+  const tables = [], seen = new Set(), enums = [], notes = [];
   let cur = null;
   String(text || "").split("\n").forEach((raw, i) => {
     const n = i + 1, line = stripComment(raw).trim();
     if (!line) return;
     const fail = (m) => { throw new Error("Line " + n + ": " + m); };
+    // later: a table or column name, fixed once every name is known (with fixNames)
+    const named = (name, what, later) => {
+      if (IDENT.test(name)) return name;
+      const fixed = asIdent(name);
+      if (!opts.fixNames) fail("\"" + name + "\" isn't a valid " + what + " name: use letters, digits and _ only, like " + fixed + ".");
+      if (later) return name;
+      notes.push({ from: name, to: fixed, line: n });
+      return fixed;
+    };
     if (line === "}") { if (!cur) fail("there's a } without a table before it."); cur = null; return; }
     const open = line.match(/^([^\s{]+)\s*\{\s*$/);
     if (open) {
       if (cur) fail("table \"" + cur.name + "\" isn't closed with } before \"" + open[1] + "\" starts.");
-      if (!IDENT.test(open[1])) fail("\"" + open[1] + "\" isn't a valid table name (letters, digits, _).");
-      if (seen.has(open[1])) fail("there are two tables called \"" + open[1] + "\".");
-      seen.add(open[1]); cur = { name: open[1], line: n, cols: [], indexes: [] }; tables.push(cur); return;
+      const tn = named(open[1], "table", true);
+      if (seen.has(tn)) fail("there are two tables called \"" + tn + "\".");
+      seen.add(tn); cur = { name: tn, line: n, cols: [], indexes: [] }; tables.push(cur); return;
     }
     const en = !cur && line.match(/^enum\s+(\S+)\s*\((.*)\)\s*$/i);
     if (en) {
-      if (!IDENT.test(en[1])) fail("\"" + en[1] + "\" isn't a valid enum name (letters, digits, _).");
+      en[1] = named(en[1], "enum");
       if (enums.some((e) => e.name === en[1])) fail("there are two enums called \"" + en[1] + "\".");
       let values; try { values = splitValues(en[2]); } catch (e) { fail(e.message + "."); }
       if (!values.length) fail("enum \"" + en[1] + "\" needs at least one value, like  enum status (todo, done).");
@@ -127,15 +154,17 @@ function parseCode(text, opts = {}) {
       enums.push({ name: en[1], values: cleanValues(values) }); return;
     }
     if (!cur) fail("expected a table like  users {  (or an enum like  enum status (todo, done)) but found \"" + line + "\".");
-    const ix = line.match(/^(unique\s+)?index(?:\s+([A-Za-z_][A-Za-z0-9_]*))?\s*\(([^)]*)\)\s*$/i);
+    const ix = line.match(/^(unique\s+)?index(?:\s+([^\s(]+))?\s*\(([^)]*)\)\s*$/i);
     if (ix) {
-      const cols = ix[3].split(",").map((x) => x.trim()).filter(Boolean);
+      const cols = ix[3].split(",").map((x) => x.trim()).filter(Boolean).map((x) => named(x, "column", true));
+      if (ix[2]) ix[2] = named(ix[2], "index");
       if (!cols.length) fail("an index needs at least one column, like  index (user_id, created_at).");
       cur.indexes.push({ name: ix[2] || undefined, cols, unique: !!ix[1], line: n }); return;
     }
     const m = line.match(/^(\S+)\s+(\S+)(.*)$/);
     if (!m) fail("expected  name type [pk] [not null] [unique] [default value] [> table.column]  but found \"" + line + "\".");
-    const [, name, type, rest] = m;
+    const [, rawName, type, rest] = m;
+    const name = named(rawName, "column", true);
     const col = { name, type: normType(type), pk: false, notnull: false, ref: null, line: n };
     let nul = false;
     for (let j = 0; j < rest.length;) {
@@ -150,7 +179,7 @@ function parseCode(text, opts = {}) {
         if (!e) fail("couldn't read the default of \"" + name + "\". Write text in 'quotes', or a number, true/false, or a function like now().");
         col.default = cleanDefault(e[0]); j = e[1]; continue;
       }
-      else if ((k = /^>\s*([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/.exec(r))) col.ref = { table: k[1], col: k[2] };
+      else if ((k = /^>\s*([^\s.>]+)\.([^\s.>]+)/.exec(r))) col.ref = { table: named(k[1], "table", true), col: named(k[2], "column", true) };
       else if ((k = /^on\s+delete\s+(cascade|set\s+null|set\s+default|restrict|no\s+action)\b/i.exec(r))) {
         if (!col.ref) fail("\"on delete\" goes after the foreign key, like  > users.id on delete cascade.");
         col.onDelete = normDelete(k[1]);
@@ -160,14 +189,26 @@ function parseCode(text, opts = {}) {
     }
     if (col.pk && nul) fail("\"" + name + "\" is a key column, so it can't be null.");
     if (col.pk) col.notnull = false;
-    if (!IDENT.test(name)) fail("\"" + name + "\" isn't a valid column name.");
     if (!isType(type)) fail("\"" + type + "\" isn't a type. Use one of: " + TYPES.join(", ") + ", or a custom one written as one word like citext, varchar(100), text[] or an enum's name.");
     if (cur.cols.some((c) => c.name === name)) fail("table \"" + cur.name + "\" has two columns called \"" + name + "\".");
     cur.cols.push(col);
   });
   if (cur) throw new Error("Line " + cur.line + ": table \"" + cur.name + "\" is missing its closing }.");
+  if (opts.fixNames) { // fix table and column names, keeping valid ones, and point references and indexes at the new names
+    const tMap = {}, cMap = {};
+    uniqueNames(tables.map((t) => t.name)).forEach((fin, i) => { const t = tables[i]; if (fin !== t.name) notes.push({ from: t.name, to: fin, line: t.line }); tMap[t.name] = fin; t.name = fin; });
+    for (const t of tables) {
+      cMap[t.name] = {};
+      uniqueNames(t.cols.map((c) => c.name)).forEach((fin, i) => { const c = t.cols[i]; if (fin !== c.name) notes.push({ from: c.name, to: fin, line: c.line }); cMap[t.name][c.name] = fin; c.name = fin; });
+    }
+    for (const t of tables) {
+      for (const c of t.cols) if (c.ref) { const rt = tMap[c.ref.table] || asIdent(c.ref.table); c.ref = { table: rt, col: (cMap[rt] || {})[c.ref.col] || asIdent(c.ref.col) }; }
+      for (const ix of t.indexes) ix.cols = ix.cols.map((cn) => cMap[t.name][cn] || asIdent(cn));
+    }
+  }
   for (const t of tables) for (const ix of t.indexes) for (const cn of ix.cols) if (!t.cols.some((c) => c.name === cn)) throw new Error("Line " + ix.line + ": table \"" + t.name + "\" has no column \"" + cn + "\" for its index.");
   tables.enums = enums;
+  tables.notes = notes.sort((a, b) => a.line - b.line).map((x) => "Line " + x.line + ": \"" + x.from + "\" became " + x.to + (asIdent(x.from) === x.to ? " (names use letters, digits and _)." : " (" + asIdent(x.from) + " was taken)."));
   if (opts.refs !== false) for (const t of tables) for (const c of t.cols) if (c.ref) {
     const tt = tables.find((x) => x.name === c.ref.table);
     if (!tt) throw new Error("Line " + c.line + ": \"" + c.ref.table + "\" isn't a table in the code.");
@@ -180,16 +221,20 @@ function parseCode(text, opts = {}) {
 // positions are kept). Returns { ops: [{ action: "set"|"patch"|"delete", col, id, data? }], added, changed, removed }.
 // The ops are the same ones the board sends, so everyone with the canvas open sees them live.
 // opts.keepOthers: tables not in the code stay (merge); foreign keys may then point at tables already on the canvas.
+// Roughly how tall a new table is on the canvas (header, key bar, rows, the "→ target" line under foreign keys,
+// details and index lines), so tables added in a column don't land on top of each other.
+const tableHeight = (t) => 96 + t.cols.reduce((h, c) => h + 27 + (c.ref ? 22 : 0) + (c.default || c.unique || c.onDelete ? 16 : 0), 0) + 20 * (t.indexes || []).length;
 function planCode(st, tables, opts = {}) {
   const ops = []; let added = 0, changed = 0, removed = 0;
   const newT = new Set();
   const attrs = { ...st.attrs };
-  const byName = {}; for (const [eid, e] of Object.entries(st.entities || {})) byName[e.name] = eid;
+  const cn = canvasNames(st);
+  const byName = {}; for (const [eid, nm] of Object.entries(cn.table)) byName[nm] = eid;
   const eidOf = {}, aidOf = {};
   let nx = 0, ny = 40, created = Date.now();
   for (const t of tables) {
     eidOf[t.name] = byName[t.name] || null;
-    const existing = eidOf[t.name] ? Object.fromEntries(attrsOf(st, eidOf[t.name]).map(([aid, a]) => [a.name, aid])) : {};
+    const existing = eidOf[t.name] ? Object.fromEntries(attrsOf(st, eidOf[t.name]).map(([aid]) => [cn.col[aid], aid])) : {};
     for (const c of t.cols) aidOf[t.name + "." + c.name] = existing[c.name] || null;
   }
   if (tables.some((t) => !eidOf[t.name])) { // new tables go in a column to the right of everything
@@ -201,7 +246,7 @@ function planCode(st, tables, opts = {}) {
       eidOf[t.name] = uid();
       ops.push({ action: "set", col: "entities", id: eidOf[t.name], data: { name: t.name, x: nx, y: ny, created: created++ } });
       newT.add(t.name);
-      ny = snap(ny + 60 + 34 * Math.max(1, t.cols.length) + 60); added++;
+      ny = snap(ny + tableHeight(t) + 60); added++;
     }
     for (const c of t.cols) if (!aidOf[t.name + "." + c.name]) aidOf[t.name + "." + c.name] = uid() + "n";
   }
@@ -209,11 +254,12 @@ function planCode(st, tables, opts = {}) {
   const refAid = (table, col) => {
     if (aidOf[table + "." + col]) return aidOf[table + "." + col];
     const eid = byName[table];
-    const hit = eid && attrsOf(st, eid).find(([, a]) => a.name === col);
+    const hit = eid && attrsOf(st, eid).find(([aid]) => cn.col[aid] === col);
     return hit ? hit[0] : "";
   };
   for (const t of tables) {
     const eid = eidOf[t.name];
+    if (!newT.has(t.name) && st.entities[eid] && st.entities[eid].name !== t.name) { ops.push({ action: "patch", col: "entities", id: eid, data: { name: t.name } }); changed++; }
     const before = attrsOf(st, eid).map(([aid]) => aid);
     const orderChanged = t.cols.some((c, i) => before[i] !== aidOf[t.name + "." + c.name]) || before.length !== t.cols.length;
     t.cols.forEach((c, order) => {
@@ -223,6 +269,7 @@ function planCode(st, tables, opts = {}) {
       const have = attrs[aid];
       if (!have) { ops.push({ action: "set", col: "attrs", id: aid, data: want }); added++; return; }
       const diff = {};
+      if (have.name !== want.name) diff.name = want.name; // e.g. "icon-path" on the canvas, icon_path in the code
       if (have.type !== want.type) diff.type = want.type;
       if (!!have.pk !== want.pk) diff.pk = want.pk;
       if (!!have.notnull !== want.notnull) diff.notnull = want.notnull;
@@ -263,14 +310,15 @@ function planCode(st, tables, opts = {}) {
 
 // Merge: check that each foreign key in the code points at a table/column in the code or already on the canvas.
 function checkRefs(st, tables) {
-  const names = {}; for (const e of Object.values(st.entities || {})) names[e.name] = (names[e.name] || 0) + 1;
-  const byName = {}; for (const [eid, e] of Object.entries(st.entities || {})) byName[e.name] = eid;
+  const cn = canvasNames(st);
+  const names = {}; for (const nm of Object.values(cn.table)) names[nm] = (names[nm] || 0) + 1;
+  const byName = {}; for (const [eid, nm] of Object.entries(cn.table)) byName[nm] = eid;
   for (const t of tables) for (const c of t.cols) if (c.ref) {
     const inCode = tables.find((x) => x.name === c.ref.table);
     if (inCode) { if (!inCode.cols.some((x) => x.name === c.ref.col)) throw new Error("Line " + c.line + ": table \"" + c.ref.table + "\" has no column \"" + c.ref.col + "\"."); continue; }
     if (!names[c.ref.table]) throw new Error("Line " + c.line + ": \"" + c.ref.table + "\" isn't a table in the code or on the canvas.");
     if (names[c.ref.table] > 1) throw new Error("Line " + c.line + ": the canvas has several tables called \"" + c.ref.table + "\"; rename them first.");
-    if (!attrsOf(st, byName[c.ref.table]).some(([, a]) => a.name === c.ref.col)) throw new Error("Line " + c.line + ": table \"" + c.ref.table + "\" on the canvas has no column \"" + c.ref.col + "\".");
+    if (!attrsOf(st, byName[c.ref.table]).some(([aid]) => cn.col[aid] === c.ref.col)) throw new Error("Line " + c.line + ": table \"" + c.ref.table + "\" on the canvas has no column \"" + c.ref.col + "\".");
   }
 }
 
@@ -609,18 +657,19 @@ function migrationSql(a, b, labels = {}) {
 
 // A canvas as a list of tables (the shape parseCode returns), straight from the canvas, for exporting.
 function tablesOf(st) {
-  const list = tablesInOrder(st).map(([eid, e]) => ({ name: e.name || "table", note: String(e.note || "").trim() || undefined, cols: attrsOf(st, eid).map(([, a]) => {
+  const cn = canvasNames(st); // names as written: valid and unique (so the code, SQL and DBML always read back)
+  const list = tablesInOrder(st).map(([eid, e]) => ({ name: cn.table[eid], note: String(e.note || "").trim() || undefined, cols: attrsOf(st, eid).map(([aid, a]) => {
     const r = a.fk && a.ref && st.attrs[a.ref];
-    const ref = r && st.entities[r.entity] ? { table: st.entities[r.entity].name, col: r.name } : null;
-    return { name: a.name || "column", type: isType(a.type) ? normType(a.type) : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, note: String(a.note || "").trim() || undefined, ref,
+    const ref = r && st.entities[r.entity] ? { table: cn.table[r.entity], col: cn.col[a.ref] } : null;
+    return { name: cn.col[aid], type: isType(a.type) ? normType(a.type) : "varchar", pk: !!a.pk, notnull: !!a.notnull && !a.pk, note: String(a.note || "").trim() || undefined, ref,
       unique: !!a.unique && !a.pk || undefined, default: cleanDefault(a.default) || undefined, onDelete: (ref && normDelete(a.onDelete)) || undefined };
   }), indexes: (Array.isArray(e.indexes) ? e.indexes : []).map((ix) => ({
     name: ix && IDENT.test(ix.name || "") ? ix.name : undefined, unique: !!(ix && ix.unique),
-    cols: ((ix && ix.cols) || []).map((aid) => st.attrs[aid] && st.attrs[aid].entity === eid ? st.attrs[aid].name || "column" : null).filter(Boolean),
+    cols: ((ix && ix.cols) || []).map((aid) => st.attrs[aid] && st.attrs[aid].entity === eid ? cn.col[aid] : null).filter(Boolean),
   })).filter((ix) => ix.cols.length) }));
   list.enums = Object.values(st.enums || {}).filter((e) => e && IDENT.test(e.name || "")).map((e) => ({ name: e.name, values: cleanValues(e.values) })).filter((e) => e.values.length).sort((x, y) => x.name.localeCompare(y.name));
   return list;
 }
 
-return { TYPES, TYPE_GROUPS, TYPE_HINTS, ON_DELETE, isType, normType, isCustom, fkType, IDENT, schemaToCode, tablesToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql, sqlDefault, cleanValues };
+return { uniqueNames, asIdent, TYPES, TYPE_GROUPS, TYPE_HINTS, ON_DELETE, isType, normType, isCustom, fkType, IDENT, schemaToCode, tablesToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql, sqlDefault, cleanValues };
 });

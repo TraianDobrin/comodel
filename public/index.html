@@ -1181,7 +1181,8 @@ body.guest #canvasesBtn { display: none; }
     const root = el("div", "card"); root.dataset.id = id;
     const head = el("div", "head");
     const name = el("input", "", { id: "ent-" + id, placeholder: "table_name", spellcheck: false, "ariaLabel": "Table name" });
-    name.addEventListener("change", () => patch("entities", id, { name: name.value.trim() || "table" }));
+    nameField(name, "table", () => Object.entries(state.entities).filter(([eid]) => eid !== id).map(([, e]) => e.name),
+      (v) => { if (state.entities[id] && state.entities[id].name !== v) patch("entities", id, { name: v }); });
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
     const linkBtn = el("button", "icon", { title: "Link to another table", innerHTML: "&#8599;" });
     linkBtn.addEventListener("click", (e) => { e.stopPropagation(); startLink(id); });
@@ -1241,7 +1242,8 @@ body.guest #canvasesBtn { display: none; }
     });
     const name = el("input", "", { id: "attr-" + aid, placeholder: "column", spellcheck: false });
     name.setAttribute("aria-label", "Column name");
-    name.addEventListener("change", () => patch("attrs", aid, { name: name.value.trim() || "column" }));
+    nameField(name, "column", () => { const a = state.attrs[aid]; return a ? attrsOf(a.entity).filter(([x]) => x !== aid).map(([, b]) => b.name) : []; },
+      (v) => { if (state.attrs[aid] && state.attrs[aid].name !== v) patch("attrs", aid, { name: v }); });
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
     const type = el("select", "", { id: "type-" + aid });
     type.setAttribute("aria-label", "Column type");
@@ -1496,15 +1498,30 @@ body.guest #canvasesBtn { display: none; }
     // Place it in the visible part of the canvas, whatever the zoom.
     const x = snap(st.scrollLeft / zoom - OX + 60 + (n % 4) * 300), y = snap(st.scrollTop / zoom - OY + 60 + Math.floor(n / 4) % 3 * 230);
     const id = uid();
-    put("entities", id, { name: "table_" + (n + 1), x, y, created: Date.now() });
+    put("entities", id, { name: freeName("table_" + (n + 1), Object.values(state.entities).map((e) => e.name)), x, y, created: Date.now() });
     put("attrs", uid(), { entity: id, name: "id", type: "int", pk: true, order: 0 });
     setTimeout(() => { const c = cards[id]; if (c) { c.name.focus(); c.name.select(); } }, 350);
+  }
+  // Table and column names: letters, digits and _ (what SQL and Comodel code accept), unique in their table (or among
+  // tables). Other characters turn into _ as you type; a taken name gets _2, _3…, with a short note.
+  const freeName = (want, others) => { const all = CSX.uniqueNames([...others, want]); return all[all.length - 1]; };
+  function nameField(input, kind, others, save) {
+    input.addEventListener("input", () => {
+      const v = input.value.replace(/[^A-Za-z0-9_]/g, "_");
+      if (v !== input.value) { const p = input.selectionStart; input.value = v; input.setSelectionRange(p, p); }
+    });
+    input.addEventListener("change", () => {
+      const typed = input.value.trim() || kind;
+      const v = freeName(typed, others());
+      if (v !== typed) toast(CSX.asIdent(typed) === v ? kind[0].toUpperCase() + kind.slice(1) + " names use letters, digits and _: saved as " + v + "." : "There's already a " + kind + " called " + CSX.asIdent(typed) + ": saved as " + v + ".");
+      input.value = v; save(v);
+    });
   }
   function addAttr(eid) {
     const list = attrsOf(eid);
     const order = list.length ? Math.max(...list.map(([, a]) => a.order || 0)) + 1 : 0;
     const aid = uid();
-    put("attrs", aid, { entity: eid, name: "column_" + (list.length + 1), type: "varchar", pk: false, order });
+    put("attrs", aid, { entity: eid, name: freeName("column_" + (list.length + 1), list.map(([, a]) => a.name)), type: "varchar", pk: false, order });
     setTimeout(() => { const r = cards[eid] && cards[eid].rows[aid]; if (r) { r.name.focus(); r.name.select(); } }, 350);
   }
   function deleteEntity(id) {
@@ -1620,12 +1637,14 @@ body.guest #canvasesBtn { display: none; }
   // ordered so tables sit near the tables they connect to; the order with the fewest crossings wins.
   const cardH = (id) => (cards[id] ? cards[id].root.offsetHeight : 80);
   const rowOff = (eid, aid) => { const r = cards[eid] && cards[eid].rows[aid]; return r ? r.row.offsetTop + 14 : 20; };
-  // How messy a layout is: line crossings, plus lines running through other tables (worse).
+  // How messy a layout is: line crossings, lines running through other tables (worse), and tables on top of each
+  // other (worst: a stack of overlapping tables can have no crossings at all, and still be unreadable).
   function messiness(pos) {
-    const segs = [];
+    const segs = []; let stacked = 0;
     for (const rel of fkRelationships(fkEdges())) {
       const c = pos[rel.child], p = pos[rel.parent]; if (!c || !p) continue;
       const ccx = c.x + CARD_W / 2, pcx = p.x + CARD_W / 2;
+      if (rel.child !== rel.parent && Math.abs(ccx - pcx) <= CARD_W * 0.8) stacked++; // a line looping down the side of a column
       let sc, sp; if (Math.abs(ccx - pcx) > CARD_W * 0.8) { sc = ccx < pcx ? 1 : -1; sp = -sc; } else { sc = 1; sp = 1; }
       segs.push({ a: [c.x + (sc > 0 ? CARD_W : 0), c.y + rowOff(rel.child, rel.cols[0])], b: [p.x + (sp > 0 ? CARD_W : 0), p.y + rowOff(rel.parent, rel.refs[0])], ids: [rel.child, rel.parent] });
     }
@@ -1645,7 +1664,12 @@ body.guest #canvasesBtn { display: none; }
       const h = cardH(id);
       for (let k = 1; k < 20; k++) { const x = s.a[0] + (s.b[0] - s.a[0]) * k / 20, y = s.a[1] + (s.b[1] - s.a[1]) * k / 20; if (x > p.x && x < p.x + CARD_W && y > p.y && y < p.y + h) { through++; break; } }
     }
-    return { crossings, through, score: crossings + 3 * through };
+    let overlaps = 0; const ids = Object.keys(pos);
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const a = pos[ids[i]], b = pos[ids[j]], ha = cardH(ids[i]), hb = cardH(ids[j]);
+      if (a.x < b.x + CARD_W + 8 && b.x < a.x + CARD_W + 8 && a.y < b.y + hb + 8 && b.y < a.y + ha + 8) overlaps++;
+    }
+    return { crossings, through, overlaps, stacked, score: crossings + 3 * through + 20 * overlaps + 4 * stacked };
   }
   function computeTidy() {
     const ids = Object.keys(state.entities).filter((id) => cards[id]);
@@ -1732,7 +1756,11 @@ body.guest #canvasesBtn { display: none; }
       const from = {}; for (const id of Object.keys(target)) { const p = posOf(id); from[id] = { x: p.x, y: p.y }; }
       const t0 = performance.now();
       const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      let finished = false;
+      // animation frames don't run in a hidden tab: then (or if they stall) jump straight to the end
+      const fallback = setTimeout(() => step(t0 + ms), document.hidden ? 0 : ms + 400);
       const step = (now) => {
+        if (finished) return;
         const t = Math.min(1, (now - t0) / ms), k = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : ease(t);
         for (const id of Object.keys(target)) {
           animPos[id] = { x: from[id].x + (target[id].x - from[id].x) * k, y: from[id].y + (target[id].y - from[id].y) * k };
@@ -1740,7 +1768,7 @@ body.guest #canvasesBtn { display: none; }
         }
         renderLinks();
         if (t < 1 && k < 1) requestAnimationFrame(step);
-        else { for (const id of Object.keys(target)) delete animPos[id]; done(); }
+        else { finished = true; clearTimeout(fallback); for (const id of Object.keys(target)) delete animPos[id]; done(); }
       };
       requestAnimationFrame(step);
     });
@@ -1764,7 +1792,10 @@ body.guest #canvasesBtn { display: none; }
     if (after.score >= was.score) return toast("This layout already has as few crossings as Tidy up can find.");
     await moveTablesTo(pos);
     const say = (m) => m.crossings + (m.through ? " + " + m.through + " through tables" : "");
-    toastAction("Line crossings: " + say(was) + " → " + say(after) + ".", "Undo", undo);
+    const what = was.overlaps ? "Untangled " + was.overlaps + " overlapping table" + (was.overlaps === 1 ? "" : "s") + "."
+      : was.stacked > after.stacked + 2 ? "Spread the tables out, so lines don't loop down one side."
+      : "Line crossings: " + say(was) + " → " + say(after) + ".";
+    toastAction(what, "Undo", undo);
   });
   // Mouse wheel zooms around the mouse (so you zoom into the part you point at).
   // Trackpad two-finger scrolling still pans; trackpad pinch (ctrlKey) zooms; Shift + wheel scrolls sideways.
@@ -1823,11 +1854,29 @@ body.guest #canvasesBtn { display: none; }
     if (!canEdit()) return codeMessage("You can only view this canvas, so the code can't be applied.", "err");
     let plan;
     try { plan = CSX.planCode(state, parseCode($("codeText").value)); }
-    catch (e) { return codeMessage(e.message, "err"); }
+    catch (e) { selectLine($("codeText"), e.message); return codeMessage(e.message, "err"); }
     for (const op of plan.ops) { if (op.action === "set") put(op.col, op.id, op.data); else if (op.action === "patch") patch(op.col, op.id, op.data); else if (op.action === "delete") del(op.col, op.id); }
     codeDirty = false; codeShown = schemaToCode(); $("codeText").value = codeShown; $("codeStale").hidden = true;
     const total = plan.added + plan.changed + plan.removed;
     codeMessage(total ? "Applied: " + [plan.added && plan.added + " added", plan.changed && plan.changed + " changed", plan.removed && plan.removed + " removed"].filter(Boolean).join(", ") + "." : "No changes.", "ok");
+  }
+  // "Line 71: …" -> select line 71 in the text box and scroll it into view
+  function selectLine(ta, message) {
+    const m = /^Line (\d+):/.exec(message || ""); if (!m) return false;
+    const n = +m[1], lines = ta.value.split("\n"); if (n < 1 || n > lines.length) return false;
+    let start = 0; for (let i = 0; i < n - 1; i++) start += lines[i].length + 1;
+    ta.focus(); ta.setSelectionRange(start, start + lines[n - 1].length);
+    const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18;
+    ta.scrollTop = Math.max(0, (n - 4) * lh);
+    return true;
+  }
+  // a "Show line N" button after an error that names a line
+  function lineLink(box, ta, message) {
+    const m = /^Line (\d+):/.exec(message || ""); if (!m) return;
+    const b = el("button", "btn", { type: "button", textContent: "Show line " + m[1] });
+    b.style.cssText = "margin-left:8px;padding:2px 8px;font-size:12px";
+    b.addEventListener("click", () => selectLine(ta, message));
+    box.appendChild(b);
   }
   function codeMessage(text, kind) { const m = $("codeMsg"); m.textContent = text; m.className = "codemsg" + (kind ? " " + kind : ""); }
   function codeBoardChanged() {
@@ -2063,7 +2112,8 @@ body.guest #canvasesBtn { display: none; }
     try {
       if (fmt === "sql") return { fmt, ...CF.fromSql(text) };
       if (fmt === "dbml") return { fmt, ...CF.fromDbml(text) };
-      return { fmt, tables: CS.parseCode(text, { refs: false }), warnings: [] };
+      const tables = CS.parseCode(text, { refs: false, fixNames: true });
+      return { fmt, tables, warnings: tables.notes || [] };
     } catch (e) { return { fmt, error: e.message }; }
   }
   // References to tables that aren't there are dropped (with a note): in "add" mode they may point at tables already
@@ -2089,14 +2139,14 @@ body.guest #canvasesBtn { display: none; }
     impResult = readImport();
     $("impGo").disabled = true;
     if (!impResult) return;
-    if (impResult.error) { box.classList.add("err"); box.textContent = impResult.error; return; }
+    if (impResult.error) { box.classList.add("err"); box.textContent = impResult.error; lineLink(box, $("impText"), impResult.error); return; }
     const mode = document.querySelector('input[name="impMode"]:checked').value;
     const prep = prepareImport(impResult, mode);
     const cols = prep.tables.reduce((n, t) => n + t.cols.length, 0), fks = prep.tables.reduce((n, t) => n + t.cols.filter((c) => c.ref).length, 0);
     if (!prep.tables.length) { box.classList.add("err"); box.textContent = (impResult.warnings || []).join(" ") || "No tables found."; return; }
     let plan;
     try { CS.parseCode(CF.toCode(prep.tables), { refs: mode !== "merge" }); if (mode === "merge") CS.checkRefs(state, prep.tables); plan = CS.planCode(state, prep.tables, { keepOthers: mode === "merge" }); }
-    catch (e) { box.classList.add("err"); box.textContent = e.message; return; }
+    catch (e) { box.classList.add("err"); box.textContent = e.message; lineLink(box, $("impText"), e.message); return; }
     const head = el("div", "imphead");
     head.textContent = FMT_NAME[impResult.fmt] + " · " + prep.tables.length + " table" + (prep.tables.length === 1 ? "" : "s") + ", " + cols + " columns, " + fks + " foreign key" + (fks === 1 ? "" : "s");
     box.appendChild(head);
