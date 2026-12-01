@@ -42,6 +42,15 @@ const GOOGLE_CLIENT_ID = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test
 const CANONICAL_HOST = /^[a-z0-9.-]+$/i.test(process.env.CANONICAL_HOST || "") ? process.env.CANONICAL_HOST.toLowerCase() : "";
 const GOATCOUNTER_CODE = /^[a-z0-9-]{2,50}$/.test(process.env.GOATCOUNTER_CODE || "") ? process.env.GOATCOUNTER_CODE : "";
 const COLS = ["entities", "attrs", "links"];
+// Drafts ("Try it, no account"): a canvas made without an account, opened only by the browser that holds its secret
+// key (only a hash of it is stored, in data.draft.key). It's deleted DRAFT_DAYS after its last change, unless
+// someone signs in and claims it (it then becomes their normal canvas). Limits keep a draft from growing huge.
+const DRAFT_DAYS = 30;
+const DRAFT_LIMITS = { entities: 300, attrs: 5000, links: 2000 };
+const draftKeyOk = (st, key) => !!(st && st.draft && typeof key === "string" && key.length >= 20 && key.length <= 100 && crypto.createHash("sha256").update(key).digest("hex") === st.draft.key);
+// what the page sees of a draft: never the key's hash, only when it gets deleted
+const draftInfo = (st) => st.draft ? { expires: new Date(Date.parse(st.draft.touched || st.draft.created_at || Date.now()) + DRAFT_DAYS * 86400000).toISOString(), days: DRAFT_DAYS } : null;
+const publicState = (st) => { if (!st.draft) return st; const { draft, ...rest } = st; return { ...rest, draft: draftInfo(st) }; };
 const ROLES = ["view", "edit", "admin"];
 const RANK = { view: 1, edit: 2, admin: 3 };
 const atLeast = (role, need) => (RANK[role] || 0) >= RANK[need];
@@ -553,6 +562,26 @@ function rateOk(id) {
   if (!r || now - r.since > 60000) { rates.set(id, { n: 1, since: now }); if (rates.size > 5000) rates.clear(); return true; }
   return ++r.n <= 120;
 }
+const draftRates = new Map(); // address -> { n, since }
+function draftRateOk(ip) {
+  const now = Date.now(), r = draftRates.get(ip);
+  if (!r || now - r.since > 3600000) { if (draftRates.size > 10000) draftRates.clear(); draftRates.set(ip, { n: 1, since: now }); return true; }
+  return ++r.n <= 10;
+}
+// Delete drafts nobody changed for DRAFT_DAYS (except one open right now). Runs at start and every 6 hours.
+async function purgeDrafts() {
+  const cutoff = new Date(Date.now() - DRAFT_DAYS * 86400000).toISOString();
+  let ids = [];
+  if (supabase) ids = (await supabase("GET", `boards?data->>draft=not.is.null&updated_at=lt.${encodeURIComponent(cutoff)}&select=id&limit=500`)).map((r) => r.id);
+  else for (const b of await store.list()) { const d = await store.load(b.id); if (d && d.draft && b.updated_at < cutoff) ids.push(b.id); }
+  let n = 0;
+  for (const id of ids) {
+    const open = boards.get(id); if (open && open.clients.size) continue;
+    if (open) { open.deleted = true; clearTimeout(open.timer); clearTimeout(open.unloadTimer); boards.delete(id); }
+    await store.remove(id); n++;
+  }
+  if (n) console.log("Deleted " + n + " old draft" + (n === 1 ? "" : "s") + ".");
+}
 const readRaw = (req, limit) => new Promise((ok, no) => { let body = "", size = 0; req.on("data", (c) => { size += c.length; if (size > limit) { no(new Error("too big")); req.destroy(); } else body += c; }); req.on("end", () => ok(body)); req.on("error", no); });
 const mcp = require("./mcp.js").createMcp({
   canvasesOf, roleFor, getBoard, applyOps, createCanvas,
@@ -614,6 +643,36 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     const user = await requireUser(req, res); if (!user) return;
     try { return sendJson(res, 201, await createCanvas(user, body.name)); } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+  }
+
+  // Drafts: make one without an account (POST /api/try -> { id, key }); claim one once signed in (POST /api/try/<id>/claim).
+  if (p === "/api/try" && req.method === "POST") {
+    if (!AUTH) return sendJson(res, 400, { error: "Accounts are off: make canvases on the Canvases page." });
+    const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+    if (!draftRateOk(ip)) return sendJson(res, 429, { error: "Too many new drafts from here. Try again in an hour, or create an account." });
+    try {
+      const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
+      const key = crypto.randomBytes(24).toString("base64url");
+      const now = new Date().toISOString();
+      await store.save(id, { name: "Untitled canvas", draft: { key: hashToken(key), created_at: now, touched: now }, created_at: now, entities: {}, attrs: {}, links: {} });
+      return sendJson(res, 201, { id, key, days: DRAFT_DAYS });
+    } catch (e) { return fail(res, e, "Couldn't make a canvas. Try again in a moment."); }
+  }
+  const dm = p.match(/^\/api\/try\/([A-Za-z0-9_-]{1,40})\/claim$/);
+  if (dm && req.method === "POST") {
+    const body = await readBody(req);
+    const user = await requireUser(req, res); if (!user) return;
+    try {
+      const b = await getBoard(dm[1]);
+      if (!b) return sendJson(res, 404, { error: "This draft is gone (drafts are deleted " + DRAFT_DAYS + " days after their last change)." });
+      if (!b.state.draft) return (await access.roleOf(b.id, user.id)) ? sendJson(res, 200, { id: b.id }) : sendJson(res, 409, { error: "Someone already saved this draft to their account." });
+      if (!draftKeyOk(b.state, body.key)) return sendJson(res, 403, { error: "This browser doesn't hold that draft." });
+      await access.setMember(b.id, user.id, "admin", user.id);
+      delete b.state.draft; b.state.owner = user.id;
+      save(b); if (!b.clients.size) scheduleUnload(b);
+      b.clients.forEach((c) => { send(c, { type: "claimed" }); c.close(); }); // the page reloads as the owner
+      return sendJson(res, 200, { id: b.id });
+    } catch (e) { return fail(res, e, "Couldn't save the draft to your account."); }
   }
 
   // Personal access tokens for AI assistants (MCP). Managed only when signed in normally: a token can't make tokens.
@@ -888,6 +947,7 @@ const server = http.createServer(async (req, res) => {
   const noIndex = () => res.setHeader("X-Robots-Tag", "noindex, nofollow");
   if (p === "/" || /^\/b\/[A-Za-z0-9_-]{1,40}\/?$/.test(p)) { noIndex(); logPage(req, res, "board"); return serveFile(res, "index.html"); }
   if (p === "/boards" || p === "/boards/") { noIndex(); logPage(req, res, "canvases"); return serveFile(res, "boards.html"); }
+  if (p === "/try" || p === "/try/") { noIndex(); logPage(req, res, "try"); return serveFile(res, "try.html"); }
   if (p === "/login" || p === "/login/") { logPage(req, res, "login"); return serveFile(res, "login.html"); }
   if (p === "/stats" || p === "/stats/") { noIndex(); visitorOf(req, res); return serveFile(res, "stats.html"); }
   return serveFile(res, p.slice(1));
@@ -925,16 +985,17 @@ wss.on("connection", (ws, req) => {
     let user = null;
     try { if (m && m.type === "auth") user = m.token ? await verifyToken(m.token) : newGuest(); } catch (e) { console.error("Auth check failed:", e.message); }
     if (!user) { send(ws, { type: "auth_failed" }); return ws.close(); }
-    join(ws, id, user);
+    join(ws, id, user, m && typeof m.draft === "string" ? m.draft : null);
   });
 });
 
-async function join(ws, id, user) {
+async function join(ws, id, user, draftKey) {
   ws.user = user;
   let b, role;
   try {
     b = await getBoard(id);
     if (b) role = await roleFor(user, id);
+    if (b && draftKeyOk(b.state, draftKey)) role = higher(role, "edit");
   } catch (e) { console.error(e.message); send(ws, { type: "error", message: "Couldn't load this canvas. Try again in a moment." }); return ws.close(); }
   if (!b) { send(ws, { type: "missing" }); return ws.close(); }
   if (!role) {
@@ -949,7 +1010,7 @@ async function join(ws, id, user) {
   ws.sid = crypto.randomBytes(6).toString("hex"); // this browser tab (one person can have several)
   clearTimeout(b.unloadTimer);
   b.clients.add(ws);
-  send(ws, { type: "init", state: b.state, board: { id, name: nameOf(id, b.state) }, role });
+  send(ws, { type: "init", state: publicState(b.state), board: { id, name: nameOf(id, b.state) }, role });
   if (!ws.reconnect) logEvent({ kind: "canvas_open", user_id: user && user.id, canvas_id: id, visitor: ws.visitor });
   sendPeers(b);
   for (const c of b.clients) if (c !== ws && c.focus) send(ws, { type: "focus", ...presenceOf(c), id: c.focus }); // who is in which table
@@ -1052,6 +1113,11 @@ async function join(ws, id, user) {
     const { col, id: docId, action } = msg;
     const data = msg.data && typeof msg.data === "object" ? msg.data : {};
     const st = b.state;
+    if (st.draft) {
+      if (action === "set" && !st[col][docId] && Object.keys(st[col]).length >= DRAFT_LIMITS[col]) return send(ws, { type: "error", message: "Drafts can hold up to " + DRAFT_LIMITS.entities + " tables. Create an account to keep going." });
+      if (JSON.stringify(data).length > 20000) return;
+      st.draft.touched = new Date().toISOString();
+    }
     if (action === "set") st[col][docId] = data;
     else if (action === "patch") { if (!st[col][docId]) return; st[col][docId] = Object.assign({}, st[col][docId], data); }
     else if (action === "delete") delete st[col][docId];
@@ -1073,6 +1139,7 @@ async function join(ws, id, user) {
 (async () => {
   try { if (supabase) await store.load(MAIN_ID); else await getBoard(MAIN_ID); }
   catch (e) { console.error(e.message); console.error("Not starting, so saved canvases can't be overwritten. Check the Supabase settings."); process.exit(1); }
+  if (AUTH) { setTimeout(() => purgeDrafts().catch((e) => console.error("Draft clean-up failed:", e.message)), 30000); setInterval(() => purgeDrafts().catch((e) => console.error("Draft clean-up failed:", e.message)), 6 * 3600000); }
   server.listen(PORT, () => {
     console.log(`Comodel running (saving to ${supabase ? "Supabase" : DATA_FILE + " and " + BOARDS_DIR}; accounts ${AUTH ? "on" : "off"}).\n  On this computer:  http://localhost:${PORT}`);
     for (const list of Object.values(os.networkInterfaces()))

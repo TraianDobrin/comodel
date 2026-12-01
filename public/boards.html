@@ -157,7 +157,9 @@ form:focus-within { border-color: var(--accent); }
   SBTheme.mount($("themePick"));
   // As soon as we know you're signed in (redirects to /login if not), load the list and the Stats check
   // at the same time; the account menu appears when your profile arrives.
-  SBAuth.signedIn.then(() => {
+  SBAuth.signedIn.then(async () => {
+    // a draft made in this browser before signing up / in (comodel.app/try) becomes one of your canvases
+    if (Object.keys(SBAuth.drafts.all()).length) await SBAuth.drafts.claimAll();
     load();
     // just signed up from the landing page ("Start your first model"): ready to name the first canvas
     if (new URLSearchParams(location.search).get("new") === "1") { $("newName").focus(); history.replaceState(null, "", "/boards"); }

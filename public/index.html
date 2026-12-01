@@ -95,6 +95,12 @@ button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .pp-role { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .notice { font-size: 12px; padding: 6px 16px; background: var(--accent-soft); color: var(--ink); }
 .notice[hidden] { display: none !important; }
+.draftbar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; font-size: 12.5px; padding: 7px 16px; background: var(--accent-soft); color: var(--ink); border-bottom: 1px solid var(--line); }
+.draftbar[hidden] { display: none !important; }
+.draftbar .txt { flex: 1; min-width: 220px; }
+.draftbar .txt b { font-weight: 600; }
+.draftbar .btn { padding: 5px 11px; text-decoration: none; }
+.draftbar a.plain { color: var(--accent); font-weight: 500; }
 
 .workspace { flex: 1; min-height: 0; display: flex; }
 .stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; cursor: grab; }
@@ -187,7 +193,7 @@ svg.links .tag rect { fill: var(--surface); stroke: var(--rel); }
 svg.links .tag text { font-family: var(--font-mono); font-size: 11px; fill: var(--ink); }
 svg.links .tag .x { fill: var(--danger); }
 
-.empty { position: absolute; left: 60px; top: 60px; max-width: 360px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.empty { position: absolute; left: 60px; top: 60px; width: min(360px, calc(100vw - 100px)); color: var(--muted); font-size: 14px; line-height: 1.5; }
 .empty h2 { font-family: var(--font-display); color: var(--ink); font-size: 22px; margin: 0 0 6px; text-wrap: balance; }
 
 .card {
@@ -419,6 +425,7 @@ body.guest #canvasesBtn { display: none; }
   <span id="account"></span>
 </header>
 <div class="notice" id="notice" hidden></div>
+<div class="draftbar" id="draftBar" hidden><span class="txt"><b>Draft, not saved to an account.</b> It will be deleted on <b id="draftDate"></b>, <span id="draftDays">30</span> days after its last change. Create an account to keep it and share it.</span><a class="btn primary" id="draftSignup" href="/login?mode=signup">Create account</a><a class="plain" id="draftSignin" href="/login">Sign in</a></div>
 <div class="workspace">
 <main class="stage" id="stage">
   <div class="sizer" id="sizer">
@@ -1259,7 +1266,7 @@ body.guest #canvasesBtn { display: none; }
   }
   function fitAll() {
     const ids = Object.keys(cards);
-    if (!ids.length) return setZoom(1);
+    if (!ids.length) { setZoom(1); stage.scrollLeft = OX; stage.scrollTop = OY; return; } // empty: show the start, where the "No tables yet" hint is
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const id of ids) { const p = posOf(id), h = cards[id].root.offsetHeight; x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x + CARD_W); y2 = Math.max(y2, p.y + h); }
     const pad = 40, r = stage.getBoundingClientRect();
@@ -2117,6 +2124,19 @@ body.guest #canvasesBtn { display: none; }
   const boardMatch = location.pathname.match(/^\/b\/([A-Za-z0-9_-]{1,40})\/?$/);
   const BOARD = boardMatch ? boardMatch[1] : "";
   let boardMissing = false, connectedOnce = false;
+  // A draft (made without an account at /try): this browser holds its key. The bar says when it'll be deleted.
+  let isDraft = false, draftDays = 30;
+  function showDraft(info) {
+    isDraft = !!info;
+    $("draftBar").hidden = !isDraft;
+    document.body.classList.toggle("nocomments", isDraft || !SBAuth.enabled); // comments need an account
+    if (!isDraft) return;
+    draftDays = info.days || 30;
+    const back = encodeURIComponent(location.pathname);
+    $("draftSignup").href = "/login?mode=signup&next=" + back; $("draftSignin").href = "/login?next=" + back;
+    $("draftDays").textContent = draftDays;
+    $("draftDate").textContent = new Date(info.expires).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+  }
   function showBoardName(name) {
     if (document.activeElement !== $("boardName")) $("boardName").value = name;
     document.title = name + " · Comodel";
@@ -2139,7 +2159,7 @@ body.guest #canvasesBtn { display: none; }
     $("shareBtn").hidden = !(SBAuth.enabled && myRole === "admin");
     const badge = $("roleBadge");
     badge.hidden = !SBAuth.enabled;
-    badge.textContent = (guest ? "Guest · " : "") + (ROLE_LABEL[myRole] || myRole);
+    badge.textContent = isDraft ? "Draft" : (guest ? "Guest · " : "") + (ROLE_LABEL[myRole] || myRole);
     badge.className = "rolebadge " + myRole;
     if (!canEdit()) { setLinkMode(false); closeKeyEditors(); }
     render();
@@ -2410,7 +2430,7 @@ body.guest #canvasesBtn { display: none; }
     ws.onopen = async () => {
       // With accounts on, the first message proves who you are (a fresh token on every reconnect).
       // No token = a guest (works only on canvases shared with anyone with the link).
-      if (SBAuth.enabled) { const token = await SBAuth.token(); if (sock.readyState === 1) sock.send(JSON.stringify({ type: "auth", token: token || null })); }
+      if (SBAuth.enabled) { const token = await SBAuth.token(); if (sock.readyState === 1) sock.send(JSON.stringify({ type: "auth", token: token || null, draft: SBAuth.drafts.key(BOARD) || undefined })); }
       $("status").textContent = "live"; $("notice").hidden = true;
     };
     ws.onmessage = (ev) => {
@@ -2424,9 +2444,15 @@ body.guest #canvasesBtn { display: none; }
       if (msg.type === "no_access") { boardMissing = true; showGate(msg.requested, msg.reason === "removed", msg.guest); return; }
       if (msg.type === "role") { applyRole(msg.role); toast("Your access changed: " + (ROLE_LABEL[msg.role] || msg.role).toLowerCase() + "."); return; }
       if (msg.type === "access_changed") { if ($("shareDlg").open) loadShare(true); else if (myRole === "admin") toast("Someone asked for access. Open Share to approve."); return; }
+      if (msg.type === "claimed") { boardMissing = true; location.reload(); return; } // saved to an account: open it as its owner
       if (msg.type === "missing") {
         boardMissing = true;
         $("status").textContent = "not found";
+        if (SBAuth.drafts.key(BOARD)) {
+          SBAuth.drafts.forget(BOARD);
+          showNotice("This draft was deleted: drafts made without an account are kept 30 days after their last change. Start a new one at comodel.app/try.");
+          return;
+        }
         showNotice("This canvas doesn't exist (the link may be wrong). Open Canvases to see all of them or make a new one.");
         return;
       }
@@ -2442,6 +2468,7 @@ body.guest #canvasesBtn { display: none; }
       if (msg.type === "init") {
         forgetPresence(); // (re)joined: start with a clean slate
         if (msg.board) showBoardName(msg.board.name);
+        showDraft(msg.state.draft);
         applyRole(msg.role || "admin");
         state.entities = msg.state.entities || {}; state.attrs = msg.state.attrs || {}; state.links = msg.state.links || {}; state.comments = msg.state.comments || {};
         commentsChanged();
@@ -2451,6 +2478,7 @@ body.guest #canvasesBtn { display: none; }
       } else if (msg.type === "op" && state[msg.col]) {
         markActive(msg.by);
         if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
+        if (isDraft && msg.col !== "comments") showDraft({ expires: new Date(Date.now() + draftDays * 86400000).toISOString(), days: draftDays }); // a change moves the date
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
         if (msg.col === "comments") commentsChanged();
         scheduleRender(); // many changes at once (an import, an AI edit) redraw once
@@ -2614,7 +2642,7 @@ body.guest #canvasesBtn { display: none; }
   // Connect as soon as we know whether you're signed in. Not signed in is fine: you join as a guest, and the server
   // lets you in only if the canvas is shared with anyone who has the link. The account menu appears when your
   // profile arrives; guests get a Sign in button instead.
-  SBAuth.session.then(() => connect());
+  SBAuth.session.then(async (s) => { if (s && Object.keys(SBAuth.drafts.all()).length) await SBAuth.drafts.claimAll(); connect(); });
   SBAuth.profileIfSignedIn().then((me) => {
     if (!SBAuth.enabled) { document.body.classList.add("nocomments"); return; }
     if (me && me.profile) { myId = me.profile.id; commentsChanged(); }

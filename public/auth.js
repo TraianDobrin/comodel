@@ -11,6 +11,8 @@
 //   authFetch(url, o)  fetch with the sign-in token attached
 //   mountMenu(el, { onProfileChange })  draws the account button + menu into el
 //   signOut()
+//   drafts             canvases made without an account (/try) that this browser holds: key(id), add(id, key),
+//                      forget(id), claimAll() (signed in: each becomes your own canvas; returns their ids)
 (() => {
   const cfg = window.SB_CONFIG || {};
   const enabled = !!(cfg.url && cfg.key && window.supabase);
@@ -26,6 +28,7 @@
     api.authFetch = (url, o) => fetch(url, o);
     api.mountMenu = () => {};
     api.signOut = async () => {};
+    api.drafts = { all: () => ({}), key: () => null, add() {}, forget() {}, claimAll: async () => [] };
     return;
   }
 
@@ -67,6 +70,27 @@
   api.profileIfSignedIn = () => api.session.then(async (s) => (s ? { session: s, profile: await loadProfile(s) } : null));
   client.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") toLogin(); });
   api.signOut = async () => { await client.auth.signOut(); toLogin(); };
+
+  // ---------- drafts made without an account: kept in this browser as { canvasId: secretKey } ----------
+  const DRAFTS = "comodel-drafts";
+  api.drafts = {
+    all() { try { return JSON.parse(localStorage.getItem(DRAFTS) || "{}") || {}; } catch { return {}; } },
+    key(id) { return (id && this.all()[id]) || null; },
+    add(id, key) { try { const a = this.all(); a[id] = key; localStorage.setItem(DRAFTS, JSON.stringify(a)); } catch {} },
+    forget(id) { try { const a = this.all(); delete a[id]; localStorage.setItem(DRAFTS, JSON.stringify(a)); } catch {} },
+    async claimAll() {
+      if (!(await api.session)) return [];
+      const done = [];
+      for (const [id, key] of Object.entries(this.all())) {
+        try {
+          const r = await fetch("/api/try/" + encodeURIComponent(id) + "/claim", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await api.token()) }, body: JSON.stringify({ key }) });
+          if (r.ok) done.push(id);
+          if (r.ok || r.status === 403 || r.status === 404 || r.status === 409) this.forget(id); // kept only if it may work later
+        } catch {}
+      }
+      return done;
+    },
+  };
 
   // ---------- account button + menu ----------
   const COLORS = ["#0d7480", "#1d6fb8", "#7a4fd1", "#a21caf", "#b3261e", "#c2410c", "#b86a00", "#2f7d32"];

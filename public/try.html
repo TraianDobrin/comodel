@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Try Comodel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<style>
+/* "Try it, no account": opens this browser's draft canvas, or makes one. Signed-in people go to their canvases. */
+:root { --bg: #f6f8f9; --ink: #16222b; --muted: #5d6b75; --accent: #0d7480; --line: #d9e1e6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #12181d; --ink: #e6edf1; --muted: #9aa8b2; --accent: #4cc0cb; --line: #2a353d; } }
+:root[data-theme="dark"] { --bg: #12181d; --ink: #e6edf1; --muted: #9aa8b2; --accent: #4cc0cb; --line: #2a353d; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; padding: 0 16px; }
+main { text-align: center; max-width: 30em; }
+.spin { width: 22px; height: 22px; border: 2.5px solid var(--line); border-top-color: var(--accent); border-radius: 50%; margin: 0 auto 14px; animation: s 0.8s linear infinite; }
+@keyframes s { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+p { margin: 0 0 10px; color: var(--muted); }
+a { color: var(--accent); }
+</style>
+<script src="/theme.js"></script>
+</head>
+<body>
+<main>
+  <div class="spin" id="spin" aria-hidden="true"></div>
+  <p id="msg" role="status">Opening a canvas for you…</p>
+</main>
+<script>
+(async () => {
+  const say = (html) => { document.getElementById("spin").hidden = true; document.getElementById("msg").innerHTML = html; };
+  let signedIn = false, drafts = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) if (/^sb-.+-auth-token$/.test(localStorage.key(i))) signedIn = true;
+    drafts = JSON.parse(localStorage.getItem("comodel-drafts") || "{}") || {};
+  } catch (e) {}
+  if (signedIn) return location.replace("/boards?new=1"); // already have an account (your drafts are saved to it there)
+  const mine = Object.keys(drafts)[0];
+  if (mine) return location.replace("/b/" + encodeURIComponent(mine)); // the draft this browser already has
+  try {
+    const r = await fetch("/api/try", { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id || !j.key) throw new Error(j.error || "Couldn't make a canvas.");
+    try { drafts[j.id] = j.key; localStorage.setItem("comodel-drafts", JSON.stringify(drafts)); }
+    catch (e) { return say("This browser doesn't let sites save anything (private mode?), so a draft couldn't be kept. <a href=\"/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1\">Create an account</a> instead."); }
+    location.replace("/b/" + encodeURIComponent(j.id));
+  } catch (e) {
+    say(String(e.message).replace(/[<>&]/g, "") + ' <a href="/try">Try again</a> or <a href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">create an account</a>.');
+  }
+})();
+</script>
+</body>
+</html>

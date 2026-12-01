@@ -46,6 +46,17 @@ Each canvas has its own people, each with a role:
 - Saved as one row per canvas in the Supabase `boards` table (locally: `schema.json` for the main canvas, `boards/<id>.json` for others).
 - A wrong `/b/...` link shows "This canvas doesn't exist" instead of creating one.
 - **Delete** a canvas from `/boards` (it asks to confirm; it can't be undone). Anyone who has it open is told it was deleted.
+  Signed-in visitors can still see the landing page at `/?home`.
+
+## Try it without an account (`/try`)
+- **Try it, no account** on the landing page opens a *draft*: a real canvas saved on the server, opened only by the
+  browser that made it (it holds a secret key in localStorage; the server stores only a hash). One draft per browser:
+  `/try` reopens it.
+- A bar on the canvas says it's not saved to an account and the date it will be deleted: **30 days after its last
+  change** (a clean-up runs at start and every 6 hours). Drafts can't be shared and have no comments or versions.
+- **Create account** / **Sign in** from that bar (or signing in later on the same browser) turns the draft into a normal
+  canvas you're admin of; it appears on `/boards`.
+- Limits: 10 new drafts an hour per address, 300 tables per draft.
 
 ## Site stats (/stats)
 Only site admins (Supabase table `site_admins`; just the owner) can open `/stats` (also linked from Canvases).
