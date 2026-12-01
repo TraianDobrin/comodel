@@ -109,6 +109,12 @@ Lavender or High contrast. It's remembered per browser (`public/theme.js` holds 
 
 ## Import and export
 - **Export** (top bar): the canvas as **SQL** (CREATE TABLE), **DBML** (dbdiagram.io) or **Comodel code**; Copy or Download.
+- **Export → Image**: the diagram as **PNG** (2× for sharp screens, capped at 8000 px) or **SVG**, in **Light** colors or the
+  **current theme**. Drawn from the canvas as it is (same places, lines, colors), without the edit buttons, in plain system
+  fonts so it looks the same everywhere; a small "Made with Comodel" line sits in the corner. **Copy image** puts a PNG on
+  the clipboard for pasting into docs and chats.
+- **Table colors**: the palette button in a table's header (on hover) picks one of 9 colors, or none. Saved on the table
+  (`entities[id].color`, a name like `blue`), live for everyone, and kept in image exports.
 - **Import** (top bar, editors and admins): paste or choose a file in **SQL** (Postgres, MySQL, SQLite, SQL Server, including
   pg_dump output with ALTER TABLE ... ADD FOREIGN KEY), **DBML** or **Comodel code**; the format is detected. A preview shows
   what will be added, updated or removed, and anything that couldn't be carried over (unknown types become varchar,

@@ -164,9 +164,14 @@ button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .row input.hasnote { text-decoration: underline dotted color-mix(in srgb, var(--muted) 70%, transparent); text-underline-offset: 3px; }
 .cbadge { position: absolute; top: -9px; right: -9px; z-index: 2; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px 10px 10px 3px; border: 2px solid var(--surface); background: var(--accent); color: var(--surface); font: 600 10.5px var(--font-body); display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
 .cbadge:hover { filter: brightness(1.08); }
-.head .icon.cbtn { opacity: 0; transition: opacity .12s; font-size: 13px; }
-.card:hover .head .icon.cbtn, .head .icon.cbtn:focus-visible { opacity: 1; }
-@media (hover: none) { .head .icon.cbtn { opacity: .7; } }
+.head .icon.cbtn, .head .icon.colbtn { opacity: 0; transition: opacity .12s; font-size: 13px; }
+.card:hover .head .icon.cbtn, .head .icon.cbtn:focus-visible, .card:hover .head .icon.colbtn, .head .icon.colbtn:focus-visible { opacity: 1; }
+@media (hover: none) { .head .icon.cbtn, .head .icon.colbtn { opacity: .7; } }
+.colpop { position: fixed; z-index: 60; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 8px; display: grid; grid-template-columns: repeat(5, 24px); gap: 6px; }
+.colpop .sw { width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.colpop .sw.none { background: linear-gradient(135deg, transparent 45%, var(--danger) 45% 55%, transparent 55%), var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.colpop .sw[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.colpop .sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.readonly .card .head .icon.cbtn { display: grid !important; }
 body.guest .head .icon.cbtn, body.nocomments .head .icon.cbtn, body.nocomments #commentsBtn { display: none !important; }
 .card.chot { outline: 2px solid var(--accent); outline-offset: 3px; transition: outline-color .3s; }
@@ -302,6 +307,16 @@ dialog h3 { font-family: var(--font-display); margin: 0 0 10px; }
 dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--bg); padding: 12px; border-radius: 6px; max-height: 50vh; overflow: auto; white-space: pre; }
 dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 #impDlg, #sqlDlg { box-sizing: border-box; overflow-x: hidden; }
+.imgpane[hidden] { display: none !important; }
+.imgopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); color: var(--ink); font: 500 12.5px var(--font-body); padding: 5px 11px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.imgsize { font: 11.5px var(--font-mono); color: var(--muted); }
+.imgprev { border: 1px solid var(--line); border-radius: 8px; max-height: min(52vh, 460px); overflow: auto; display: grid; place-items: center; background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.imgprev img { display: block; max-width: 100%; height: auto; }
+.imgprev .none { padding: 30px; color: var(--muted); font-size: 13px; background: var(--surface); }
 .dlghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .dlghead h3 { margin: 0; }
 .fmttabs { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -523,9 +538,17 @@ body.guest #canvasesBtn { display: none; }
 </dialog>
 <dialog id="sqlDlg" aria-labelledby="expTitle">
   <div class="dlghead"><h3 id="expTitle">Export</h3>
-    <div class="fmttabs" id="expTabs" role="tablist"><button type="button" role="tab" data-f="sql">SQL</button><button type="button" role="tab" data-f="dbml">DBML</button><button type="button" role="tab" data-f="code">Comodel code</button></div></div>
+    <div class="fmttabs" id="expTabs" role="tablist"><button type="button" role="tab" data-f="sql">SQL</button><button type="button" role="tab" data-f="dbml">DBML</button><button type="button" role="tab" data-f="code">Comodel code</button><button type="button" role="tab" data-f="image">Image</button></div></div>
   <p class="fmtnote" id="expNote"></p>
   <pre id="sqlOut"></pre>
+  <div class="imgpane" id="imgPane" hidden>
+    <div class="imgopts">
+      <div class="seg" role="radiogroup" aria-label="File type"><button type="button" data-img-fmt="png" aria-pressed="true">PNG</button><button type="button" data-img-fmt="svg" aria-pressed="false">SVG</button></div>
+      <div class="seg" role="radiogroup" aria-label="Colors"><button type="button" data-img-theme="light" aria-pressed="true">Light</button><button type="button" data-img-theme="current" aria-pressed="false">Current theme</button></div>
+      <span class="imgsize" id="imgSize"></span>
+    </div>
+    <div class="imgprev" id="imgPrev"></div>
+  </div>
   <div class="acts"><button class="btn" id="sqlClose">Close</button><button class="btn" id="expDownload">Download</button><button class="btn primary" id="sqlCopy">Copy</button></div>
 </dialog>
 <dialog id="verDlg" aria-labelledby="verTitle">
@@ -743,6 +766,7 @@ body.guest #canvasesBtn { display: none; }
     if (document.activeElement !== c.name) c.name.value = ent.name || "";
     c.root.classList.toggle("pick", linkModeOn && linkFrom !== id);
     c.root.classList.toggle("src", linkFrom === id);
+    if (TABLE_COLOR[ent.color]) c.root.dataset.color = ent.color; else delete c.root.dataset.color;
 
     const list = attrsOf(id);
     const keep = new Set(list.map(([aid]) => aid));
@@ -856,6 +880,44 @@ body.guest #canvasesBtn { display: none; }
     sel.value = current && state.attrs[current] ? current : "";
   }
 
+  // ---------- table colors ----------
+  // Saved on the table as a name (entities[id].color), so each theme can show it its own way.
+  const TABLE_COLORS = [["blue", "#2f6fd6", "Blue"], ["teal", "#0d8a95", "Teal"], ["green", "#2f8f46", "Green"], ["yellow", "#c99a06", "Yellow"],
+    ["orange", "#d9692b", "Orange"], ["red", "#cf3a3a", "Red"], ["pink", "#c74695", "Pink"], ["purple", "#7a4fd1", "Purple"], ["gray", "#6b7785", "Gray"]];
+  const TABLE_COLOR = Object.fromEntries(TABLE_COLORS.map(([k, c]) => [k, c]));
+  document.head.appendChild(el("style", "", { textContent: TABLE_COLORS.map(([k, c]) =>
+    `.card[data-color="${k}"] .head { background: color-mix(in srgb, ${c} 24%, var(--surface)); }\n` +
+    `.card[data-color="${k}"] { border-color: color-mix(in srgb, ${c} 55%, var(--line)); }\n` +
+    `.colpop .sw[data-c="${k}"] { background: ${c}; }`).join("\n") }));
+  let colPop = null, colPopFor = null;
+  function openColors(id, btn) {
+    closeColors();
+    const cur = (state.entities[id] && state.entities[id].color) || "";
+    colPop = el("div", "colpop"); colPopFor = id;
+    colPop.setAttribute("role", "dialog"); colPop.setAttribute("aria-label", "Table color");
+    const swatch = (k, label) => {
+      const b = el("button", "sw" + (k ? "" : " none"), { type: "button", title: label });
+      b.dataset.c = k; b.setAttribute("aria-label", label); b.setAttribute("aria-pressed", String(cur === k));
+      b.addEventListener("click", () => { if (state.entities[id]) patch("entities", id, { color: k || null }); closeColors(); btn.focus(); });
+      return b;
+    };
+    colPop.appendChild(swatch("", "No color"));
+    for (const [k, , label] of TABLE_COLORS) colPop.appendChild(swatch(k, label));
+    document.body.appendChild(colPop);
+    const r = btn.getBoundingClientRect();
+    colPop.style.left = Math.max(8, Math.min(innerWidth - colPop.offsetWidth - 8, r.left - 8)) + "px";
+    colPop.style.top = (r.bottom + colPop.offsetHeight + 12 > innerHeight ? r.top - colPop.offsetHeight - 6 : r.bottom + 6) + "px";
+    (colPop.querySelector('[aria-pressed="true"]') || colPop.firstChild).focus();
+    setTimeout(() => { document.addEventListener("pointerdown", colOutside, true); document.addEventListener("keydown", colKey, true); });
+  }
+  function colOutside(e) { if (colPop && !colPop.contains(e.target)) closeColors(); }
+  function colKey(e) { if (e.key === "Escape" && colPop) { e.stopPropagation(); const id = colPopFor; closeColors(); const c = cards[id]; if (c) { const b = c.root.querySelector(".colbtn"); if (b) b.focus(); } } }
+  function closeColors() {
+    if (!colPop) return;
+    colPop.remove(); colPop = null; colPopFor = null;
+    document.removeEventListener("pointerdown", colOutside, true); document.removeEventListener("keydown", colKey, true);
+  }
+
   function buildCard(id) {
     const root = el("div", "card"); root.dataset.id = id;
     const head = el("div", "head");
@@ -870,7 +932,11 @@ body.guest #canvasesBtn { display: none; }
     cBtn.setAttribute("aria-label", "Comment on this table");
     cBtn.addEventListener("click", (e) => { e.stopPropagation(); setCommentsOpen(true, id); });
     cBtn.addEventListener("pointerdown", (e) => e.stopPropagation()); // not a drag
-    head.append(name, cBtn, linkBtn, delBtn);
+    const colBtn = el("button", "icon colbtn", { title: "Table color", innerHTML: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></svg>' });
+    colBtn.setAttribute("aria-label", "Table color"); colBtn.setAttribute("aria-haspopup", "dialog");
+    colBtn.addEventListener("click", (e) => { e.stopPropagation(); if (colPop && colPopFor === id) closeColors(); else openColors(id, colBtn); });
+    colBtn.addEventListener("pointerdown", (e) => e.stopPropagation()); // not a drag
+    head.append(name, colBtn, cBtn, linkBtn, delBtn);
     const note = el("div", "tnote"); note.hidden = true;
     note.addEventListener("click", () => setCommentsOpen(true, id));
     const badge = el("button", "cbadge", { type: "button" }); badge.hidden = true;
@@ -1633,10 +1699,144 @@ body.guest #canvasesBtn { display: none; }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && linkModeOn) setLinkMode(false); });
   // ---------- Export: SQL, DBML (dbdiagram.io) or Comodel code; copy or download ----------
   const CF = window.ComodelFormats, CS = window.ComodelSchema;
+  // ---------- Export as an image (PNG or SVG) ----------
+  // Drawn from the canvas as it is (same places, same lines), without the editing controls. Plain system fonts,
+  // so the file looks the same on every computer. "Light" draws it in the light colors whatever theme you use.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const SANS = "'Segoe UI', Helvetica, Arial, sans-serif", MONO = "Consolas, Menlo, 'DejaVu Sans Mono', monospace";
+  const exportFamily = (computed) => (/mono|consolas|menlo|courier/i.test(computed) ? MONO : SANS);
+  function diagramSvg(theme) {
+    const ids = Object.keys(cards).filter((id) => state.entities[id]);
+    if (!ids.length) return null;
+    const html = document.documentElement, before = html.getAttribute("data-theme");
+    if (theme === "light") html.setAttribute("data-theme", "light");
+    try { return drawDiagram(ids); }
+    finally { if (theme === "light") { if (before == null) html.removeAttribute("data-theme"); else html.setAttribute("data-theme", before); } }
+  }
+  function drawDiagram(ids) {
+    const cs = (e) => getComputedStyle(e);
+    const meas = document.createElement("canvas").getContext("2d");
+    const fontOf = (st) => `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${exportFamily(st.fontFamily)}`;
+    const fit = (text, st, max) => { meas.font = fontOf(st); text = String(text || ""); if (meas.measureText(text).width <= max) return text; while (text.length > 1 && meas.measureText(text + "…").width > max) text = text.slice(0, -1); return text + "…"; };
+    const px = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const plain = (v) => { if (/^(#|rgb|none|transparent|url)/i.test(v)) return v; px.clearRect(0, 0, 1, 1); px.fillStyle = "#000"; px.fillStyle = v; px.fillRect(0, 0, 1, 1); const [r, g, b, a] = px.getImageData(0, 0, 1, 1).data; return a === 255 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${(a / 255).toFixed(3)})`; };
+    const add = (parent, tag, attrs, text) => { const e = document.createElementNS(SVG_NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, k === "fill" || k === "stroke" ? plain(String(attrs[k])) : attrs[k]); if (text != null) e.textContent = text; parent.appendChild(e); return e; };
+    const textAttrs = (st) => ({ "font-family": exportFamily(st.fontFamily), "font-size": st.fontSize, "font-weight": st.fontWeight, "font-style": st.fontStyle === "italic" ? "italic" : null, fill: st.color, "dominant-baseline": "central" });
+    const out = document.createElementNS(SVG_NS, "svg");
+    out.setAttribute("xmlns", SVG_NS);
+    const bgRect = add(out, "rect", {});
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+
+    // relationship lines (under the tables): a copy of what's drawn, with its colors written in
+    const lines = svg.cloneNode(true);
+    const orig = [...svg.querySelectorAll("*")], copy = [...lines.querySelectorAll("*")];
+    orig.forEach((o, i) => {
+      const c = copy[i], st = cs(o);
+      if (c.tagName === "title" || o.classList.contains("hit") || o.classList.contains("x") || st.display === "none" || st.visibility === "hidden") { c.setAttribute("data-drop", "1"); return; }
+      c.removeAttribute("class");
+      for (const p of ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "opacity", "paint-order", "font-size", "font-weight"]) { const v = st.getPropertyValue(p); if (v && v !== "normal") c.setAttribute(p, v); }
+      if (o instanceof SVGTextElement) c.setAttribute("font-family", exportFamily(st.fontFamily));
+    });
+    lines.querySelectorAll("[data-drop]").forEach((e) => e.remove());
+    const lg = add(out, "g", {}); while (lines.firstChild) lg.appendChild(lines.firstChild);
+    try { const b = svg.getBBox(); if (b.width || b.height) { x1 = b.x; y1 = b.y; x2 = b.x + b.width; y2 = b.y + b.height; } } catch (e) {}
+
+    // the tables
+    const z = zoom;
+    for (const id of ids) {
+      const c = cards[id], p = posOf(id), root = c.root, rs = cs(root), cr = root.getBoundingClientRect();
+      const rel = (e) => { const r = e.getBoundingClientRect(); return { x: (r.left - cr.left) / z, y: (r.top - cr.top) / z, w: r.width / z, h: r.height / z }; };
+      const w = root.offsetWidth;
+      const g = add(out, "g", { transform: `translate(${p.x},${p.y})` });
+      const rad = parseFloat(rs.borderTopLeftRadius) || 8;
+      const head = root.querySelector(".head"), hb = rel(head), hs = cs(head);
+      // content ends at the last column (the "+ column" button isn't drawn)
+      let bottom = hb.y + hb.h;
+      const parts = [c.note, c.keybar, ...[...c.attrs.children]].filter((e) => e && !e.hidden && cs(e).display !== "none");
+      for (const e of parts) { const r = rel(e); bottom = Math.max(bottom, r.y + r.h); for (const ref of e.querySelectorAll(".ref")) if (!ref.hidden) { const rr = rel(ref); bottom = Math.max(bottom, rr.y + rr.h); } }
+      const h = Math.ceil(bottom + 6);
+      const card = add(g, "rect", { x: 0.5, y: 0.5, width: w - 1, height: h - 1, rx: rad, fill: rs.backgroundColor, stroke: rs.borderTopColor });
+      add(g, "path", { d: `M0.5,${hb.h} V${rad} Q0.5,0.5 ${rad},0.5 H${w - rad} Q${w - 0.5},0.5 ${w - 0.5},${rad} V${hb.h} Z`, fill: hs.backgroundColor });
+      add(g, "line", { x1: 0.5, y1: hb.h, x2: w - 0.5, y2: hb.h, stroke: hs.borderBottomColor });
+      const ns = cs(c.name), nb = rel(c.name);
+      add(g, "text", { x: nb.x + parseFloat(ns.paddingLeft), y: hb.y + hb.h / 2, ...textAttrs(ns) }, fit(c.name.value, ns, w - nb.x - 12));
+      if (!c.note.hidden) { const st = cs(c.note), b = rel(c.note); add(g, "text", { x: b.x + parseFloat(st.paddingLeft), y: b.y + parseFloat(st.paddingTop) + 8, ...textAttrs(st) }, fit(c.note.textContent, st, w - 24)); }
+      // key bar: "Primary key" and the key's columns
+      { const lab = c.keyLabel, st = cs(lab), b = rel(lab); add(g, "text", { x: b.x, y: b.y + b.h / 2, ...textAttrs(st), "text-transform": null }, st.textTransform === "uppercase" ? lab.textContent.toUpperCase() : lab.textContent);
+        for (const pill of c.keyPills.children) { const ps = cs(pill), pb = rel(pill); add(g, "rect", { x: pb.x, y: pb.y, width: pb.w, height: pb.h, rx: parseFloat(ps.borderTopLeftRadius) || 4, fill: ps.backgroundColor, stroke: ps.borderTopWidth !== "0px" ? ps.borderTopColor : null }); add(g, "text", { x: pb.x + parseFloat(ps.paddingLeft), y: pb.y + pb.h / 2, ...textAttrs(ps) }, pill.textContent); } }
+      // columns
+      for (const row of c.attrs.children) {
+        const rb = rel(row), rst = cs(row), aid = Object.keys(c.rows).find((k) => c.rows[k].row === row); if (!aid) continue;
+        const r = c.rows[aid];
+        if (row.classList.contains("inkey")) { add(g, "rect", { x: 1, y: rb.y, width: w - 2, height: rb.h, fill: rst.backgroundColor }); add(g, "rect", { x: 1, y: rb.y, width: 3, height: rb.h, fill: cs(r.pk).color }); }
+        const mid = (e) => { const b = rel(e); return b.y + b.h / 2; };
+        for (const badge of [r.pk, r.fk]) if (badge.classList.contains("yes")) { const st = cs(badge), b = rel(badge); add(g, "text", { x: b.x + b.w / 2, y: mid(badge), "text-anchor": "middle", ...textAttrs(st) }, badge.textContent); }
+        const nst = cs(r.name), nb2 = rel(r.name);
+        const tb = rel(r.type), tst = cs(r.type);
+        // the picture has no edit buttons, so names get the room up to the type (right-aligned, before the "not null" mark)
+        const custom = row.querySelector(".typecustom");
+        const typeText = fit(custom ? custom.value : (r.type.selectedOptions[0] ? r.type.selectedOptions[0].textContent : ""), tst, 110);
+        meas.font = fontOf(tst); const typeW = meas.measureText(typeText).width;
+        const typeEnd = w - 26, nameX = nb2.x + parseFloat(nst.paddingLeft);
+        add(g, "text", { x: nameX, y: mid(r.name), ...textAttrs(nst) }, fit(r.name.value, nst, typeEnd - typeW - 10 - nameX));
+        add(g, "text", { x: typeEnd, y: mid(r.type), "text-anchor": "end", ...textAttrs(tst) }, typeText);
+        if (r.nl.classList.contains("yes") && cs(r.nl).visibility !== "hidden") { const st = cs(r.nl); add(g, "text", { x: w - 13, y: mid(r.nl), "text-anchor": "middle", ...textAttrs(st) }, r.nl.textContent); }
+        if (!r.refWrap.hidden) { const st = cs(r.refWrap), b = rel(r.refWrap); const to = r.ref.selectedOptions[0] ? r.ref.selectedOptions[0].textContent : ""; add(g, "text", { x: b.x + parseFloat(st.paddingLeft), y: b.y + b.h / 2, ...textAttrs(st) }, fit("→ " + to, st, w - b.x - 10)); }
+      }
+      x1 = Math.min(x1, p.x); y1 = Math.min(y1, p.y); x2 = Math.max(x2, p.x + w); y2 = Math.max(y2, p.y + h);
+    }
+    const pad = 32, X = Math.floor(x1 - pad), Y = Math.floor(y1 - pad), W = Math.ceil(x2 - x1 + pad * 2), H = Math.ceil(y2 - y1 + pad * 2 + 10);
+    const bg = cs(document.body).getPropertyValue("--bg").trim() || "#ffffff";
+    Object.entries({ x: X, y: Y, width: W, height: H, fill: bg }).forEach(([k, v]) => bgRect.setAttribute(k, v));
+    add(out, "text", { x: X + W - 12, y: Y + H - 10, "text-anchor": "end", "font-family": SANS, "font-size": 10, fill: cs(document.body).getPropertyValue("--muted").trim() || "#888", opacity: 0.8 }, "Made with Comodel · comodel.app");
+    out.setAttribute("viewBox", `${X} ${Y} ${W} ${H}`); out.setAttribute("width", W); out.setAttribute("height", H);
+    return { text: '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(out), w: W, h: H };
+  }
+  async function svgToPng(d) {
+    const scale = Math.max(1, Math.min(2, 8000 / Math.max(d.w, d.h))); // sharp, but within what browsers can draw
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(d.text);
+    await img.decode();
+    const cv = document.createElement("canvas"); cv.width = Math.round(d.w * scale); cv.height = Math.round(d.h * scale);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("too big"))), "image/png"));
+  }
+  let imgFmt = "png", imgTheme = "light", imgCurrent = null;
+  try { imgFmt = localStorage.getItem("schemaboard.imgfmt") === "svg" ? "svg" : "png"; imgTheme = localStorage.getItem("schemaboard.imgtheme") === "current" ? "current" : "light"; } catch (e) {}
+  async function showImage() {
+    document.querySelectorAll("[data-img-fmt]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.imgFmt === imgFmt)));
+    document.querySelectorAll("[data-img-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.imgTheme === imgTheme)));
+    const prev = $("imgPrev"); prev.textContent = "";
+    const d = imgCurrent = diagramSvg(imgTheme);
+    $("expDownload").disabled = $("sqlCopy").disabled = !d;
+    if (!d) { prev.appendChild(el("div", "none", { textContent: "Add a table first." })); $("imgSize").textContent = ""; return; }
+    const scale = imgFmt === "png" ? Math.max(1, Math.min(2, 8000 / Math.max(d.w, d.h))) : 1;
+    $("imgSize").textContent = imgFmt === "png" ? Math.round(d.w * scale) + " × " + Math.round(d.h * scale) + " px" : d.w + " × " + d.h;
+    prev.appendChild(el("img", "", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(d.text), alt: "Preview of the exported diagram" }));
+  }
+  document.querySelectorAll("[data-img-fmt]").forEach((b) => b.addEventListener("click", () => { imgFmt = b.dataset.imgFmt; try { localStorage.setItem("schemaboard.imgfmt", imgFmt); } catch (e) {} showImage(); }));
+  document.querySelectorAll("[data-img-theme]").forEach((b) => b.addEventListener("click", () => { imgTheme = b.dataset.imgTheme; try { localStorage.setItem("schemaboard.imgtheme", imgTheme); } catch (e) {} showImage(); }));
+  const fileBase = () => String($("boardName").value || "schema").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "schema";
+  function saveBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+  async function downloadImage() {
+    const d = imgCurrent; if (!d) return;
+    if (imgFmt === "svg") return saveBlob(new Blob([d.text], { type: "image/svg+xml" }), fileBase() + ".svg");
+    try { saveBlob(await svgToPng(d), fileBase() + ".png"); } catch (e) { toast("This diagram is too big for a PNG. Try SVG."); }
+  }
+  async function copyImage() {
+    const d = imgCurrent; if (!d) return;
+    try {
+      if (imgFmt === "svg") { await navigator.clipboard.writeText(d.text); return toast("SVG copied"); }
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": svgToPng(d) })]);
+      toast("Image copied: paste it into a doc or chat");
+    } catch (e) { toast("Your browser didn't allow copying the image. Use Download instead."); }
+  }
+
   const EXPORTS = {
     sql: { label: "SQL", ext: "sql", note: "CREATE TABLE statements for your database.", make: () => buildSql() },
     dbml: { label: "DBML", ext: "dbml", note: "For dbdiagram.io and other DBML tools.", make: () => CF.toDbml(CS.tablesOf(state)) || "// Add a table first\n" },
     code: { label: "Comodel code", ext: "txt", note: "The same text as the Code panel; import it into any canvas.", make: () => CF.toCode(CS.tablesOf(state)) || "// Add a table first\n" },
+    image: { label: "Image", note: "A picture of the diagram for docs, slides and chats. PNG for pasting anywhere, SVG stays sharp at any size." },
   };
   let expFmt = "sql";
   try { expFmt = localStorage.getItem("schemaboard.export") || "sql"; if (!EXPORTS[expFmt]) expFmt = "sql"; } catch (e) {}
@@ -1644,18 +1844,25 @@ body.guest #canvasesBtn { display: none; }
     expFmt = f; try { localStorage.setItem("schemaboard.export", f); } catch (e) {}
     document.querySelectorAll("#expTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.f === f)));
     $("expNote").textContent = EXPORTS[f].note;
+    const image = f === "image";
+    $("sqlOut").hidden = image; $("imgPane").hidden = !image;
+    $("sqlCopy").textContent = image ? "Copy image" : "Copy";
+    $("expDownload").disabled = $("sqlCopy").disabled = false;
+    if (image) { showImage(); return; }
     $("sqlOut").textContent = EXPORTS[f].make();
   }
   document.querySelectorAll("#expTabs button").forEach((b) => b.addEventListener("click", () => showExport(b.dataset.f)));
   $("exportSql").addEventListener("click", () => { showExport(expFmt); $("sqlDlg").showModal(); });
   $("sqlClose").addEventListener("click", () => $("sqlDlg").close());
   $("sqlCopy").addEventListener("click", () => {
+    if (expFmt === "image") return copyImage();
     const text = $("sqlOut").textContent;
     navigator.clipboard.writeText(text).then(() => toast("Copied"), () => {
       const r = document.createRange(); r.selectNodeContents($("sqlOut")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast("Press Ctrl+C to copy");
     });
   });
   $("expDownload").addEventListener("click", () => {
+    if (expFmt === "image") return downloadImage();
     const name = String($("boardName").value || "schema").trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "schema";
     const blob = new Blob([$("sqlOut").textContent], { type: "text/plain;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + "." + EXPORTS[expFmt].ext;
