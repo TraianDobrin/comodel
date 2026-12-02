@@ -46,7 +46,7 @@ function knownType(base, args) {
   if (/^(json)$/.test(base)) return { type: "json" };
   if (/^(jsonb)$/.test(base)) return { type: "jsonb" };
   if (/^(blob|bytea|binary|varbinary|longblob|mediumblob|tinyblob|image)$/.test(base)) return { type: "blob" };
-  if (/^(inet|cidr)$/.test(base)) return { type: "inet" };
+  if (/^(inet|cidr|inet4|inet6)$/.test(base)) return { type: "inet" }; // inet4/inet6: MariaDB
   if (/^(geography|geometry|point|polygon|linestring)$/.test(base)) return { type: "geography" };
   if (TYPES.includes(base)) return { type: base };
   return null;
@@ -220,7 +220,10 @@ function fromSql(text) {
         const col = { name: colName, type: mt.type, pk: /\bprimary\s+key\b/i.test(mods), notnull: /\bnot\s+null\b/i.test(mods), ref: ref ? { table: lastPart(ref[1]), col: ref[2] ? lastPart(ref[2].split(",")[0]) : null } : null,
           unique: /\bunique\b/i.test(mods.replace(/'(?:[^']|'')*'/g, "''")), onDelete: ref ? delOf(mods) : "" };
         const dm = /\bdefault\b/i.exec(mods.replace(/'(?:[^']|'')*'/g, (q) => " ".repeat(q.length)));
-        if (dm) { const d = readDefault(mods, dm.index + 7); if (d) setDefault(col, d.expr); }
+        if (dm) {
+          if (/^\s*next\s+value\s+for\b/i.test(mods.slice(dm.index + 7))) toSerial(col); // DEFAULT NEXT VALUE FOR seq (no brackets)
+          else { const d = readDefault(mods, dm.index + 7); if (d) setDefault(col, d.expr); }
+        }
         if (/\bauto_increment\b|\bidentity\b|\bgenerated\s+(?:always|by\s+default)\s+as\s+identity\b/i.test(mods)) toSerial(col);
         t.cols.push(col);
       }
@@ -267,7 +270,14 @@ function fromSql(text) {
 }
 const delOf = (text) => { const m = /\bon\s+delete\s+(cascade|set\s+null|set\s+default|restrict|no\s+action)\b/i.exec(text || ""); return m ? onDelete(m[1]) : ""; };
 // nextval('…_seq') is what a serial column looks like once made: back to serial
-function setDefault(col, expr) { if (/^nextval\(/i.test(expr)) toSerial(col); else col.default = expr; }
+// Sequences become serial: nextval('…_seq') (Postgres, MariaDB) and NEXT VALUE FOR seq (MariaDB, SQL Server).
+// MySQL/MariaDB functions that PostgreSQL spells differently are rewritten, so the Postgres export runs.
+function setDefault(col, expr) {
+  if (/^\(?\s*(nextval\s*\(|next\s+value\s+for\b)/i.test(expr)) return toSerial(col);
+  const mysqlish = { "uuid()": "gen_random_uuid()", "current_timestamp()": "CURRENT_TIMESTAMP", "now()": "now()", "localtimestamp()": "LOCALTIMESTAMP", "curdate()": "CURRENT_DATE", "current_date()": "CURRENT_DATE", "utc_timestamp()": "(now() at time zone 'utc')" };
+  const k = expr.replace(/^\((.*)\)$/, "$1").replace(/\s+/g, "").toLowerCase();
+  col.default = mysqlish[k] || expr;
+}
 function toSerial(col) { if (col.type === "int" || col.type === "smallint") col.type = "serial"; else if (col.type === "bigint") col.type = "bigserial"; delete col.default; }
 
 // ---------- DBML in (dbdiagram.io) ----------
