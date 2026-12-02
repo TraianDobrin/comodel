@@ -1569,17 +1569,34 @@ body.guest #canvasesBtn { display: none; }
   // Table and column names: letters, digits and _ (what SQL and Comodel code accept), unique in their table (or among
   // tables). Other characters turn into _ as you type; a taken name gets _2, _3…, with a short note.
   const freeName = (want, others) => { const all = CSX.uniqueNames([...others, want]); return all[all.length - 1]; };
+  // A name is also saved after a short pause in typing (so others see it, and it isn't lost if the tab is closed
+  // before you click elsewhere). While typing, only a name that's already fine is saved; the box is never changed
+  // under your fingers. Leaving the box (Enter, Tab, a click) saves for good, fixing the name if it has to.
+  const pendingNames = new Set();
+  const flushNames = () => [...pendingNames].forEach((f) => f());
+  addEventListener("pagehide", flushNames);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushNames(); });
   function nameField(input, kind, others, save) {
+    let timer = null;
+    const commit = (final) => {
+      clearTimeout(timer); timer = null; pendingNames.delete(flush);
+      const typed = input.value.trim();
+      if (!final) {
+        if (!typed || freeName(typed, others()) !== typed) return;
+        if (editing && editing.input === input) editing.base = typed; // your own save coming back isn't "someone changed it"
+        save(typed); return;
+      }
+      const want = typed || kind, v = freeName(want, others());
+      if (v !== want) toast(CSX.asIdent(want) === v ? kind[0].toUpperCase() + kind.slice(1) + " names use letters, digits and _: saved as " + v + "." : "There's already a " + kind + " called " + CSX.asIdent(want) + ": saved as " + v + ".");
+      input.value = v; save(v);
+    };
+    const flush = () => commit(false);
     input.addEventListener("input", () => {
       const v = input.value.replace(/[^A-Za-z0-9_]/g, "_");
       if (v !== input.value) { const p = input.selectionStart; input.value = v; input.setSelectionRange(p, p); }
+      clearTimeout(timer); timer = setTimeout(flush, 700); pendingNames.add(flush);
     });
-    input.addEventListener("change", () => {
-      const typed = input.value.trim() || kind;
-      const v = freeName(typed, others());
-      if (v !== typed) toast(CSX.asIdent(typed) === v ? kind[0].toUpperCase() + kind.slice(1) + " names use letters, digits and _: saved as " + v + "." : "There's already a " + kind + " called " + CSX.asIdent(typed) + ": saved as " + v + ".");
-      input.value = v; save(v);
-    });
+    input.addEventListener("change", () => commit(true));
   }
   function addAttr(eid) {
     const list = attrsOf(eid);
