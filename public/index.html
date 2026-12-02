@@ -264,6 +264,10 @@ svg.links .tag .x { fill: var(--danger); }
 .row.inkey .nl { visibility: hidden; } /* key columns are always required */
 svg.links .rel circle.mark { fill: var(--bg); }
 .row .icon { width: 22px; height: 22px; font-size: 12px; opacity: .5; }
+.clash { position: fixed; z-index: 62; max-width: min(320px, calc(100vw - 16px)); background: var(--surface); color: var(--ink); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 8px 10px; font-size: 12.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.clash b { font-weight: 600; overflow-wrap: anywhere; }
+.clash .hint { color: var(--muted); font-size: 11.5px; }
+.clash .btn { padding: 3px 9px; font-size: 12px; }
 .row { position: relative; }
 .row .more { position: absolute; right: 132px; top: 3px; width: 18px; height: 20px; border: 0; border-radius: 4px; background: var(--surface); color: var(--muted); font-size: 13px; line-height: 1; padding: 0; cursor: pointer; opacity: 0; }
 .row:hover .more, .row .more:focus-visible, .row .more[aria-expanded="true"] { opacity: 1; }
@@ -838,10 +842,12 @@ body.guest #canvasesBtn { display: none; }
     const list = attrsOf(id);
     const keep = new Set(list.map(([aid]) => aid));
     for (const aid of Object.keys(c.rows)) if (!keep.has(aid)) { c.rows[aid].row.remove(); delete c.rows[aid]; }
-    list.forEach(([aid, a]) => {
+    list.forEach(([aid, a], i) => {
       let r = c.rows[aid];
       if (!r) r = c.rows[aid] = buildRow(aid);
-      c.attrs.appendChild(r.row); // keeps order
+      // keep the order, but only move a row that's out of place: moving one takes the focus out of its fields,
+      // which would throw you out of a name you're typing whenever someone else changed the table
+      if (c.attrs.children[i] !== r.row) c.attrs.insertBefore(r.row, c.attrs.children[i] || null);
       if (document.activeElement !== r.name) r.name.value = a.name || "";
       if (document.activeElement !== r.type) setTypeSelect(r.type, isType(a.type) ? normType(a.type) : "varchar");
       r.pk.classList.toggle("yes", !!a.pk);
@@ -1000,6 +1006,48 @@ body.guest #canvasesBtn { display: none; }
     document.removeEventListener("pointerdown", colOutside, true); document.removeEventListener("keydown", colKey, true);
   }
 
+  // ---------- "someone changed this while you were editing it" ----------
+  // A field you're typing in isn't overwritten by others' updates (you'd lose what you typed), so if someone changes
+  // that same name or default meanwhile, a note under it says who and what, with "Use theirs". Enter keeps yours.
+  let editing = null, clashBox = null; // editing: { input, col, id, prop, base } (base: the value when you started)
+  const watchOf = (t) => { const w = t && t.dataset && t.dataset.watch; if (!w) return null; const [col, id, prop] = w.split("|"); return { col, id, prop }; };
+  const valueOf = (col, id, prop) => { const d = state[col] && state[col][id]; return d && d[prop] != null ? String(d[prop]) : ""; };
+  // (switching to another window or tab also "leaves" the field for a moment: that keeps what you started from)
+  const startEditing = (e) => { const w = watchOf(e.target); if (w && !(editing && editing.input === e.target)) editing = { input: e.target, ...w, base: valueOf(w.col, w.id, w.prop) }; };
+  document.addEventListener("focusin", startEditing);
+  document.addEventListener("input", startEditing); // typing counts too (a field focused while the window wasn't)
+  document.addEventListener("focusout", (e) => {
+    if (!editing || e.target !== editing.input) return;
+    const input = editing.input;
+    setTimeout(() => { if (document.activeElement === input) return; if (editing && editing.input === input) editing = null; if (!editing) clearClash(); }, 200);
+  });
+  function clearClash() { if (clashBox) { clashBox.remove(); clashBox = null; } }
+  function editClash(msg) {
+    if (!editing || msg.col !== editing.col || msg.id !== editing.id) return;
+    const input = editing.input, theirs = msg.doc ? (msg.doc[editing.prop] != null ? String(msg.doc[editing.prop]) : "") : null;
+    if (theirs !== null && (theirs === editing.base || theirs === input.value.trim())) { editing.base = theirs; return; } // nothing new, or your own change coming back
+    if (theirs !== null) editing.base = theirs;
+    const who = lastPeers && (lastPeers.people || []).find((p) => p.id === msg.by && msg.by);
+    const name = who ? (who.guest ? "A guest" : who.name) : "Someone";
+    const what = editing.prop === "default" ? "this default" : editing.col === "entities" ? "this table's name" : "this column's name";
+    clearClash();
+    const box = clashBox = el("div", "clash"); box.setAttribute("role", "status");
+    if (theirs === null) {
+      box.append(el("span", "", { textContent: name + " just deleted this " + (editing.col === "entities" ? "table" : "column") + "." }));
+      setTimeout(() => { if (clashBox === box) clearClash(); }, 6000);
+    } else {
+      const t = el("span", ""); t.append(document.createTextNode(name + " just changed " + what + " to "), el("b", "", { textContent: theirs || "(empty)" }), document.createTextNode("."));
+      const use = el("button", "btn", { type: "button", textContent: "Use theirs" });
+      use.addEventListener("mousedown", (e) => e.preventDefault()); // keep the field focused until the click lands
+      use.addEventListener("click", () => { input.value = theirs; if (editing) editing.base = theirs; clearClash(); input.blur(); });
+      box.append(t, use, el("span", "hint", { textContent: "or press Enter to keep yours" }));
+    }
+    document.body.appendChild(box);
+    const r = input.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, r.left)) + "px";
+    box.style.top = (r.bottom + box.offsetHeight + 10 > innerHeight ? r.top - box.offsetHeight - 6 : r.bottom + 6) + "px";
+  }
+
   // ---------- small floating panels (column details, index editor) ----------
   let pop = null, popAnchor = null;
   function openPop(box, anchor) {
@@ -1035,6 +1083,7 @@ body.guest #canvasesBtn { display: none; }
     // default
     const dl = el("label", "f", { textContent: "Default value" });
     const def = el("input", "", { type: "text", value: a.default || "", placeholder: "none", spellcheck: false, maxLength: 200 });
+    def.dataset.watch = "attrs|" + aid + "|default";
     dl.appendChild(def); box.appendChild(dl);
     box.appendChild(el("p", "hint", { textContent: "Used when a row is added without this column. A number, true/false, text (quotes optional), or a function like now() or gen_random_uuid()." }));
     def.addEventListener("change", () => { const v = def.value.trim(); if ((state.attrs[aid].default || "") !== v) patch("attrs", aid, { default: v }); });
@@ -1181,6 +1230,7 @@ body.guest #canvasesBtn { display: none; }
     const root = el("div", "card"); root.dataset.id = id;
     const head = el("div", "head");
     const name = el("input", "", { id: "ent-" + id, placeholder: "table_name", spellcheck: false, "ariaLabel": "Table name" });
+    name.dataset.watch = "entities|" + id + "|name";
     nameField(name, "table", () => Object.entries(state.entities).filter(([eid]) => eid !== id).map(([, e]) => e.name),
       (v) => { if (state.entities[id] && state.entities[id].name !== v) patch("entities", id, { name: v }); });
     name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
@@ -1241,6 +1291,7 @@ body.guest #canvasesBtn { display: none; }
       patch("attrs", aid, ref ? { fk: true, ref, type: CSX.fkType(state.attrs[ref].type) } : { fk: true, ref });
     });
     const name = el("input", "", { id: "attr-" + aid, placeholder: "column", spellcheck: false });
+    name.dataset.watch = "attrs|" + aid + "|name";
     name.setAttribute("aria-label", "Column name");
     nameField(name, "column", () => { const a = state.attrs[aid]; return a ? attrsOf(a.entity).filter(([x]) => x !== aid).map(([, b]) => b.name) : []; },
       (v) => { if (state.attrs[aid] && state.attrs[aid].name !== v) patch("attrs", aid, { name: v }); });
@@ -2918,6 +2969,7 @@ body.guest #canvasesBtn { display: none; }
       } else if (msg.type === "op" && state[msg.col]) {
         markActive(msg.by);
         if (msg.doc) state[msg.col][msg.id] = msg.doc; else delete state[msg.col][msg.id];
+        editClash(msg); // someone changed what you're typing in
         if (isDraft && msg.col !== "comments") showDraft({ expires: new Date(Date.now() + draftDays * 86400000).toISOString(), days: draftDays }); // a change moves the date
         if (msg.col === "entities" && msg.doc) delete remoteDrag[msg.id];
         if (msg.col === "comments") commentsChanged();
