@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Comodel – Collaborative ER Diagram &amp; Database Schema Designer</title>
-<meta name="description" content="Free online ER diagram tool for designing database schemas with your team in real time. Tables, keys and relationships on a shared canvas; import SQL or DBML, export PostgreSQL, DBML or an image.">
+<!-- search results show ~60 characters: the words people search for first, the brand last -->
+<title>Collaborative ER Diagram &amp; Schema Designer | Comodel</title>
+<!-- ~155 characters, so search results don't cut it off -->
+<meta name="description" content="Free ER diagram tool: design database schemas with your team in real time, compare versions and get the PostgreSQL migration. Import SQL or DBML.">
 <link rel="canonical" href="https://comodel.app/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
@@ -18,7 +20,9 @@
 <!-- site name for Google (shown above the title instead of the address) -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Comodel","url":"https://comodel.app/"}</script>
 <!-- what Comodel is, for search results (a free web app for developers) -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Comodel","url":"https://comodel.app/","applicationCategory":"DeveloperApplication","operatingSystem":"Web","description":"Collaborative ER diagram and database schema designer: design tables, keys and relationships together in real time, import SQL or DBML, export PostgreSQL.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"image":"https://comodel.app/og.png"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Comodel","url":"https://comodel.app/","applicationCategory":"DeveloperApplication","operatingSystem":"Web","description":"Collaborative ER diagram and database schema designer: design tables, keys and relationships together in real time, compare versions and get the PostgreSQL migration between them, import SQL or DBML, export PostgreSQL.","featureList":["Real-time collaborative editing","Version history: compare any two versions and get the PostgreSQL migration","Import SQL (PostgreSQL, MySQL, SQLite, SQL Server) or DBML","Export PostgreSQL SQL, DBML, or an image (PNG or SVG)","Comments on tables and columns","MCP server for AI assistants such as Claude and Cursor"],"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"image":"https://comodel.app/og.png"}</script>
+<!-- who makes it, for search results and AI answers -->
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Comodel","url":"https://comodel.app/","logo":"https://comodel.app/icon-512.png","email":"support@comodel.app"}</script>
 <meta property="og:url" content="https://comodel.app/">
 <meta property="og:title" content="Comodel – Collaborative ER Diagram &amp; Database Schema Designer">
 <meta property="og:description" content="Design database schemas and ER diagrams with your team in real time. Free, no sign-up needed to try.">
@@ -135,6 +139,7 @@ h2 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 36px); lett
 .steps span { color: var(--muted); font-size: 14.5px; }
 .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; }
 .specs > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
+.specs > .wide { grid-column: 1 / -1; } /* an odd last row spans both columns */
 .specs dt { font: 500 13px/1.6 var(--font-mono); color: var(--accent); }
 .specs dd { margin: 0; color: var(--muted); font-size: 14.5px; }
 .price { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px 28px; }
@@ -187,8 +192,8 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <div>
         <span class="eyebrow"><span class="dot"></span>Database design, together</span>
-        <h1>Design your data model <em>together</em>, live.</h1>
-        <p class="lead">Comodel is a collaborative ER diagram tool for database schemas. Invite your team, sketch tables, keys and relationships at the same time, and export PostgreSQL when you're happy with it.</p>
+        <h1>Design your database schema <em>together</em>, live.</h1>
+        <p class="lead">Comodel is a collaborative ER diagram tool for database schemas. Invite your team, sketch tables, keys and relationships at the same time, compare any two versions, and export PostgreSQL or the migration between them.</p>
         <div class="ctas">
           <a class="btn primary big" href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Start your first model
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -198,7 +203,7 @@ footer a { color: var(--muted); }
         <p class="small">Already have an account? <a href="/login?next=%2Fboards">Sign in</a></p>
       </div>
 
-      <div class="frame" aria-label="A Comodel canvas: four tables (users, projects, project_members, tasks) joined by relationship lines, with two people editing">
+      <div class="frame" role="img" aria-label="A Comodel canvas: four tables (users, projects, project_members, tasks) joined by relationship lines, with two people editing">
         <div class="framebar">
           <b>Team project</b><span class="live">live</span>
           <span class="who" aria-hidden="true"><span style="background:#7a4fd1">A</span><span style="background:#c2410c">B</span><span style="background:#0d7480">Y</span></span>
@@ -281,7 +286,7 @@ footer a { color: var(--muted); }
   <section>
     <div class="wrap">
       <p class="kicker">Why Comodel</p>
-      <h2>One shared picture of your data.</h2>
+      <h2>One shared ER diagram for your whole team.</h2>
       <div class="features">
         <div class="feature">
           <div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg></div>
@@ -310,12 +315,13 @@ footer a { color: var(--muted); }
   <section>
     <div class="wrap">
       <p class="kicker">The details</p>
-      <h2>What goes in, what comes out.</h2>
+      <h2>Import SQL or DBML. Export PostgreSQL, migrations or an image.</h2>
       <dl class="specs">
         <div><dt>Import</dt><dd>Start from a schema you already have: paste a SQL script from PostgreSQL, MySQL, SQLite or SQL Server, or DBML.</dd></div>
-        <div><dt>Export</dt><dd>PostgreSQL SQL with tables, keys and relationships, ready to run. Also DBML and plain-text code.</dd></div>
+        <div><dt>Export</dt><dd>PostgreSQL SQL with tables, keys and relationships, ready to run. Also DBML, plain-text code, or the diagram as a PNG or SVG image.</dd></div>
         <div><dt>Version history</dt><dd>Save versions as you go, compare any two, and get the PostgreSQL migration between them.</dd></div>
         <div><dt>Comments</dt><dd>Leave notes on tables and columns, reply, and resolve them when they're settled.</dd></div>
+        <div class="wide"><dt>AI assistants</dt><dd>Claude, Cursor and other MCP clients can read and change your canvases, with the same access you have.</dd></div>
       </dl>
     </div>
   </section>

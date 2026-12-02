@@ -1034,6 +1034,28 @@ const server = http.createServer(async (req, res) => {
     return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
       "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + "/</loc>\n  </url>\n</urlset>\n");
   }
+  // For AI assistants and AI search (llmstxt.org): a plain-text summary of what Comodel is and where things are.
+  if (p === "/llms.txt") {
+    const site = "https://" + (CANONICAL_HOST || req.headers.host);
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+    return res.end([
+      "# Comodel", "",
+      "> Comodel is a free, web-based collaborative ER diagram tool for designing database schemas. Teams edit the same model in real time, " +
+        "compare any two saved versions, and get the PostgreSQL migration between them.", "",
+      "Comodel is free while in beta. No installation; it runs in the browser. You can try it without an account.", "",
+      "## Features",
+      "- Real-time collaboration: several people edit the same schema at once; share by link or invite people",
+      "- Version history: save versions, compare any two, and generate the PostgreSQL migration between them",
+      "- Import: SQL scripts from PostgreSQL, MySQL, SQLite or SQL Server, or DBML",
+      "- Export: PostgreSQL SQL (tables, keys, relationships), DBML, Comodel code, or the diagram as a PNG or SVG image",
+      "- Comments on tables and columns, with replies and resolving",
+      "- MCP server at " + site + "/mcp: AI assistants such as Claude and Cursor can read and change canvases, with the user's access rights", "",
+      "## Links",
+      "- [Home](" + site + "/): what Comodel does and pricing",
+      "- [Try it without an account](" + site + "/try)",
+      "- [Create an account](" + site + "/login?mode=signup)",
+      "- Support: support@comodel.app", ""].join("\n"));
+  }
   // Canvases, the Canvases list and Stats are never shown in search results, even when a link to one is public
   // (robots.txt only asks crawlers not to visit; this tells them not to list it either).
   const noIndex = () => res.setHeader("X-Robots-Tag", "noindex, nofollow");
