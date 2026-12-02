@@ -342,14 +342,24 @@ const SITE_ADMIN_IDS = String(process.env.SITE_ADMIN_IDS || "").split(",").map((
 const BOT_UA = /bot|crawl|spider|slurp|curl|wget|python|httpclient|axios|node-fetch|go-http|java\/|monitor|uptime|pingdom|headless|lighthouse|preview|facebookexternalhit|embedly/i;
 let eventBuf = [];
 function logEvent(e) {
-  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null });
+  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null, source: e.source || null });
   if (eventBuf.length > 500) flushEvents();
 }
+// The `source` column comes from a later version of supabase-stats.sql. Until it has been run on the database,
+// visits are saved without it (and the Stats page shows no sources) rather than not saved at all.
+const noSourceColumn = (e) => /\bsource\b/.test(e.message);
 async function flushEvents() {
   if (!eventBuf.length) return;
   const batch = eventBuf; eventBuf = [];
   try {
-    if (supabase) await supabase("POST", "site_events", batch, "return=minimal");
+    if (supabase) {
+      try { await supabase("POST", "site_events", batch, "return=minimal"); }
+      catch (e) {
+        if (!noSourceColumn(e)) throw e;
+        console.error("Visit log: the site_events.source column is missing (run supabase-stats.sql); saving visits without where they came from.");
+        await supabase("POST", "site_events", batch.map(({ source, ...rest }) => rest), "return=minimal");
+      }
+    }
     else { await fs.promises.mkdir(BOARDS_DIR, { recursive: true }); await fs.promises.appendFile(EVENTS_FILE, batch.map((x) => JSON.stringify(x)).join("\n") + "\n"); }
   } catch (e) { console.error("Couldn't save visit log:", e.message); if (eventBuf.length < 5000) eventBuf = batch.concat(eventBuf); }
 }
@@ -365,13 +375,48 @@ function visitorOf(req, res) {
   return id;
 }
 const isBot = (req) => { const ua = String(req.headers["user-agent"] || ""); return !ua || BOT_UA.test(ua) || req.headers.purpose === "prefetch" || /prefetch|prerender/i.test(String(req.headers["sec-purpose"] || "")); };
-function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor }); }
+function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor, source: sourceOf(req) }); }
+
+// Where a visit came from, for the Stats page. In order:
+//  1. a tag on the link, ?ref=reddit or ?utm_source=reddit (for links we post ourselves; sites that hide where people
+//     came from can't hide this),
+//  2. the site in the browser's Referer header, grouped (google.es -> "google", old.reddit.com -> "reddit"),
+//  3. "direct": no Referer (typed the address, a bookmark, or an app that doesn't send one).
+// null = a click from one Comodel page to another, which isn't a new arrival.
+const REF_SITES = [
+  [/(^|\.)google\.[a-z.]+$/, "google"], [/(^|\.)bing\.com$/, "bing"], [/(^|\.)duckduckgo\.com$/, "duckduckgo"], [/(^|\.)ecosia\.org$/, "ecosia"],
+  [/^search\.brave\.com$/, "brave"], [/(^|\.)yahoo\.[a-z.]+$/, "yahoo"], [/(^|\.)yandex\.[a-z.]+$/, "yandex"],
+  [/(^|\.)reddit\.com$/, "reddit"], [/^news\.ycombinator\.com$/, "hackernews"], [/(^|\.)producthunt\.com$/, "producthunt"],
+  [/(^|\.)github\.com$/, "github"], [/(^|\.)alternativeto\.net$/, "alternativeto"], [/^t\.co$|(^|\.)twitter\.com$|(^|\.)x\.com$/, "x"],
+  [/(^|\.)linkedin\.com$|^lnkd\.in$/, "linkedin"], [/(^|\.)facebook\.com$/, "facebook"],
+  [/(^|\.)chatgpt\.com$|^chat\.openai\.com$/, "chatgpt"], [/(^|\.)perplexity\.ai$/, "perplexity"], [/^claude\.ai$/, "claude"],
+];
+// Android apps send android-app://<package>/ instead of a website.
+const REF_APPS = { "com.google.android.gm": "gmail", "com.google.android.googlequicksearchbox": "google", "com.reddit.frontpage": "reddit",
+  "com.slack": "slack", "com.whatsapp": "whatsapp", "org.telegram.messenger": "telegram", "com.linkedin.android": "linkedin" };
+function sourceOf(req) {
+  const tag = /[?&](?:ref|utm_source)=([A-Za-z0-9._-]{1,30})(?:&|$)/.exec(req.url || "");
+  if (tag) return tag[1].toLowerCase();
+  let url;
+  try { url = new URL(String(req.headers.referer || "")); } catch { return "direct"; }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol === "android-app:") return REF_APPS[host] || "android app";
+  if (!host) return "direct";
+  const own = String(CANONICAL_HOST || req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
+  if (host === own || host === "www." + own || host.endsWith(".onrender.com") || host === "localhost") return null;
+  for (const [re, name] of REF_SITES) if (re.test(host)) return name;
+  return host.replace(/^www\./, "").slice(0, 40);
+}
 
 async function loadEvents(sinceIso) {
   if (supabase) {
     const out = [];
+    let cols = "at,kind,page,visitor,user_id,canvas_id,source";
     for (let off = 0; off < 200000; off += 10000) { // pages of 10k rows
-      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=at,kind,page,visitor,user_id,canvas_id&order=at.asc&limit=10000&offset=${off}`);
+      const get = () => supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=${cols}&order=at.asc&limit=10000&offset=${off}`);
+      let rows;
+      try { rows = await get(); }
+      catch (e) { if (!noSourceColumn(e) || !cols.endsWith(",source")) throw e; cols = cols.replace(",source", ""); rows = await get(); }
       out.push(...rows); if (rows.length < 10000) break;
     }
     return out;
@@ -400,12 +445,14 @@ async function buildStats() {
   const daily = Object.fromEntries(days.map((d) => [d, { visitors: new Set(), people: new Set(), opens: 0, views: 0 }]));
   const within = (iso, n) => Date.parse(iso) >= Date.parse(today) - (n - 1) * DAY;
   const v7 = new Set(), v30 = new Set(), vToday = new Set(), p7 = new Set(), pages = {};
+  const sources = {}; // source -> visitors who arrived from it at least once in 30 days
   const perUser = {}, perCanvas = {};
   let views30 = 0;
   for (const e of events) {
     const day = String(e.at).slice(0, 10), d = daily[day]; if (!d) continue;
     if (e.kind === "page") {
       views30++; d.views++; pages[e.page || "other"] = (pages[e.page || "other"] || 0) + 1;
+      if (e.source && e.visitor) (sources[e.source] = sources[e.source] || new Set()).add(e.visitor);
       if (e.visitor) { d.visitors.add(e.visitor); v30.add(e.visitor); if (within(e.at, 7)) v7.add(e.visitor); if (day === today) vToday.add(e.visitor); }
     } else if (e.kind === "canvas_open") {
       d.opens++;
@@ -422,6 +469,7 @@ async function buildStats() {
       activePeople7: p7.size, canvases: canvases.length,
     },
     pages,
+    sources: Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, v.size]).sort((x, y) => y[1] - x[1])),
     daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
     people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
       .sort((x, y) => (y.lastSeen || "").localeCompare(x.lastSeen || "") || y.opens30 - x.opens30),

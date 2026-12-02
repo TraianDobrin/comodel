@@ -105,6 +105,11 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
       <details style="margin-top:12px"><summary>Daily numbers as a table</summary><div class="tablewrap"><table id="dailyTable"></table></div></details>
     </section>
     <section class="panel" style="margin-top:22px">
+      <h2>Where visitors come from</h2>
+      <p class="cap">Different visitors who arrived from each place, last 30 days. "Direct" means they typed the address, used a bookmark, or came from an app that doesn't say. To count your own links by name, add <code>?ref=</code> to them, for example <code>comodel.app/?ref=reddit</code>.</p>
+      <div class="tablewrap"><table id="sourceTable"></table></div>
+    </section>
+    <section class="panel" style="margin-top:22px">
       <h2>People</h2>
       <p class="cap">Every account, and how they used canvases in the last 30 days.</p>
       <div class="tablewrap"><table id="peopleTable"></table></div>
@@ -206,6 +211,12 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
     if (!Object.keys(s.pages).length) pg.appendChild(mk("span", "", "No page views yet: counting starts with this version of the site."));
     table($("dailyTable"), [["Day"], ["Visitors", 1], ["Page views", 1], ["People on canvases", 1], ["Canvas opens", 1]],
       [...s.daily].reverse().map((d) => [td(dayLabel(d.date, true)), td(fmt(d.visitors), "n"), td(fmt(d.views), "n"), td(fmt(d.people), "n"), td(fmt(d.opens), "n")]));
+    const srcNames = { direct: "Direct", google: "Google", bing: "Bing", duckduckgo: "DuckDuckGo", ecosia: "Ecosia", brave: "Brave Search", yahoo: "Yahoo", yandex: "Yandex",
+      reddit: "Reddit", hackernews: "Hacker News", producthunt: "Product Hunt", github: "GitHub", alternativeto: "AlternativeTo", x: "X (Twitter)",
+      linkedin: "LinkedIn", facebook: "Facebook", chatgpt: "ChatGPT", perplexity: "Perplexity", claude: "Claude", gmail: "Gmail", slack: "Slack", whatsapp: "WhatsApp", telegram: "Telegram" };
+    const src = Object.entries(s.sources || {}), srcTotal = src.reduce((n, [, v]) => n + v, 0);
+    table($("sourceTable"), [["Source"], ["Visitors", 1], ["Share", 1]],
+      src.map(([k, v]) => [td(srcNames[k] || k), td(fmt(v), "n"), td(Math.round((100 * v) / srcTotal) + "%", "n")]));
     table($("peopleTable"), [["Person"], ["Joined"], ["Last on a canvas"], ["Canvas opens", 1], ["Canvases", 1]],
       s.people.map((p) => {
         const who = mk("td"); const w = mk("span", "who"); const dot = mk("span", "dot", initials(p.name)); dot.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480"; w.append(dot, mk("span", "", p.name)); who.appendChild(w);
