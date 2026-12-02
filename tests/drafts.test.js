@@ -125,6 +125,8 @@ function guest(board, draft) {
   console.log("Make a draft");
   const page = await fetch(base + "/try");
   check("/try page is served, not indexed", page.status === 200 && /noindex/.test(page.headers.get("x-robots-tag") || ""));
+  const llms = await fetch(base + "/llms.txt"), llmsText = await llms.text();
+  check("/llms.txt is plain text describing Comodel", llms.status === 200 && /text\/plain/.test(llms.headers.get("content-type") || "") && /^# Comodel/.test(llmsText) && /\/mcp/.test(llmsText));
   const mk = await fetch(base + "/api/try", { method: "POST" }); const made = await mk.json();
   check("POST /api/try without an account -> id and key", mk.status === 201 && made.id && made.key && made.days === 30, made);
   const row = db.boards.find((b) => b.id === made.id);
