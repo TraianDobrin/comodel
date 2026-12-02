@@ -76,7 +76,18 @@ function splitValues(text) {
 const attrsOf = (st, eid) => Object.entries(st.attrs || {}).filter(([, a]) => a.entity === eid).sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
 const tablesInOrder = (st) => Object.entries(st.entities || {}).sort((a, b) => (a[1].created || 0) - (b[1].created || 0));
 
-function schemaToCode(st) { return tablesToCode(tablesOf(st)); }
+// Names on the canvas that exports write differently: not letters, digits and _ ("icon-path" -> icon_path), or the
+// same name twice in a table (-> name_2). Never silent: every export says so in a comment, and the canvas marks them.
+function renamedNames(st) {
+  const cn = canvasNames(st), out = [];
+  for (const [eid, e] of tablesInOrder(st)) {
+    if ((e.name || "table") !== cn.table[eid]) out.push({ kind: "table", id: eid, from: e.name || "", to: cn.table[eid], label: e.name || "(no name)" });
+    for (const [aid, a] of attrsOf(st, eid)) if ((a.name || "column") !== cn.col[aid]) out.push({ kind: "column", id: aid, from: a.name || "", to: cn.col[aid], label: cn.table[eid] + "." + (a.name || "(no name)") });
+  }
+  return out;
+}
+const renamedNote = (st, mark) => { const r = renamedNames(st); return r.length ? mark + " Names changed to work in SQL (rename them on the canvas to match): " + r.map((x) => (x.label + " → " + x.to).replace(/[\r\n]+/g, " ")).join(", ") + "\n" : ""; };
+function schemaToCode(st) { const code = tablesToCode(tablesOf(st)); return code ? renamedNote(st, "//") + code : code; }
 function tablesToCode(tables) {
   const out = [];
   for (const e of tables.enums || []) out.push("enum " + e.name + " (" + e.values.map(codeValue).join(", ") + ")");
@@ -495,7 +506,7 @@ function buildSql(st) {
   const tables = sqlTables(st);
   if (!tables.length) return "-- Add a table first";
   const fk = fkGroups(tables), groups = fk.groups, uniques = uniquesOf(tables, fk);
-  const out = ["-- " + tables.length + " table" + (tables.length === 1 ? "" : "s") + ", for PostgreSQL. Foreign keys are added after all the tables exist."];
+  const out = ["-- " + tables.length + " table" + (tables.length === 1 ? "" : "s") + ", for PostgreSQL. Foreign keys are added after all the tables exist." + (renamedNote(st, "\n--") ? renamedNote(st, "\n--").trimEnd() : "")];
   if (tables.some((t) => t.cols.some((c) => c.type === "geography"))) out.push("CREATE EXTENSION IF NOT EXISTS postgis; -- for geography columns (on Supabase: Database -> Extensions -> postgis)");
   if ((tables.enums || []).length) out.push(tables.enums.map(enumSql).join("\n"));
   for (const t of tables) {
@@ -671,5 +682,5 @@ function tablesOf(st) {
   return list;
 }
 
-return { uniqueNames, asIdent, TYPES, TYPE_GROUPS, TYPE_HINTS, ON_DELETE, isType, normType, isCustom, fkType, IDENT, schemaToCode, tablesToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql, sqlDefault, cleanValues };
+return { uniqueNames, asIdent, renamedNames, renamedNote, TYPES, TYPE_GROUPS, TYPE_HINTS, ON_DELETE, isType, normType, isCustom, fkType, IDENT, schemaToCode, tablesToCode, parseCode, planCode, checkRefs, buildSql, tablesOf, migrationSql, sqlDefault, cleanValues };
 });

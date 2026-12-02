@@ -350,6 +350,11 @@ dialog pre { font-family: var(--font-mono); font-size: 12px; background: var(--b
 dialog .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 #impDlg, #sqlDlg { box-sizing: border-box; overflow-x: hidden; }
 .imgpane[hidden] { display: none !important; }
+.exprename { border: 1px solid var(--pk); background: var(--pk-soft); color: var(--ink); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.exprename[hidden] { display: none !important; }
+.exprename code { font-family: var(--font-mono); font-size: 12px; }
+.exprename .btn { padding: 4px 10px; font-size: 12px; }
+.card input.badname { text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 .imgopts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
 .seg button { border: 0; background: var(--surface); color: var(--ink); font: 500 12.5px var(--font-body); padding: 5px 11px; cursor: pointer; }
@@ -582,6 +587,7 @@ body.guest #canvasesBtn { display: none; }
   <div class="dlghead"><h3 id="expTitle">Export</h3>
     <div class="fmttabs" id="expTabs" role="tablist"><button type="button" role="tab" data-f="sql">SQL</button><button type="button" role="tab" data-f="dbml">DBML</button><button type="button" role="tab" data-f="code">Comodel code</button><button type="button" role="tab" data-f="image">Image</button></div></div>
   <p class="fmtnote" id="expNote"></p>
+  <div class="exprename" id="expRename" hidden></div>
   <pre id="sqlOut"></pre>
   <div class="imgpane" id="imgPane" hidden>
     <div class="imgopts">
@@ -816,8 +822,10 @@ body.guest #canvasesBtn { display: none; }
     const go = () => { if (!renderQueued) return; renderQueued = false; render(); };
     requestAnimationFrame(go); setTimeout(go, 60); // (animation frames pause in background tabs)
   }
+  let renamedIds = new Map(); // id -> the name exports write (see showRenamed)
   function render() {
     if (batching) return;
+    renamedIds = new Map(CSX.renamedNames(state).map((r) => [r.id, r.to]));
     const ids = Object.keys(state.entities);
     $("empty").hidden = ids.length > 0;
     for (const id of Object.keys(cards)) if (!state.entities[id]) { cards[id].root.remove(); delete cards[id]; }
@@ -835,6 +843,8 @@ body.guest #canvasesBtn { display: none; }
     const p = posOf(id);
     c.root.style.left = p.x + "px"; c.root.style.top = p.y + "px";
     if (document.activeElement !== c.name) c.name.value = ent.name || "";
+    const tFixed = renamedIds.get(id);
+    c.name.classList.toggle("badname", !!tFixed); c.name.title = tFixed ? "Exports write this as " + tFixed + ": names use letters, digits and _, and are unique. Rename it to match." : "";
     c.root.classList.toggle("pick", linkModeOn && linkFrom !== id);
     c.root.classList.toggle("src", linkFrom === id);
     if (TABLE_COLOR[ent.color]) c.root.dataset.color = ent.color; else delete c.root.dataset.color;
@@ -862,6 +872,9 @@ body.guest #canvasesBtn { display: none; }
       r.refWrap.hidden = !a.fk;
       const colNote = String(a.note || "").trim();
       r.name.classList.toggle("hasnote", !!colNote); r.name.title = colNote;
+      const fixedTo = renamedIds.get(aid);
+      r.name.classList.toggle("badname", !!fixedTo);
+      if (fixedTo) r.name.title = "Exports write this as " + fixedTo + ": names use letters, digits and _, once per table. Rename it to match." + (colNote ? "\n" + colNote : "");
       if (a.fk && document.activeElement !== r.ref) fillRefOptions(r.ref, aid, a.ref);
       // details line: default, unique, on delete
       const bits = [];
@@ -2115,16 +2128,34 @@ body.guest #canvasesBtn { display: none; }
 
   const EXPORTS = {
     sql: { label: "SQL", ext: "sql", note: "CREATE TABLE statements for your database.", make: () => buildSql() },
-    dbml: { label: "DBML", ext: "dbml", note: "For dbdiagram.io and other DBML tools.", make: () => CF.toDbml(CS.tablesOf(state)) || "// Add a table first\n" },
+    dbml: { label: "DBML", ext: "dbml", note: "For dbdiagram.io and other DBML tools.", make: () => { const d = CF.toDbml(CS.tablesOf(state)); return d ? CS.renamedNote(state, "//") + d : "// Add a table first\n"; } },
     code: { label: "Comodel code", ext: "txt", note: "The same text as the Code panel; import it into any canvas.", make: () => CS.schemaToCode(state) || "// Add a table first\n" },
     image: { label: "Image", note: "A picture of the diagram for docs, slides and chats. PNG for pasting anywhere, SVG stays sharp at any size." },
   };
   let expFmt = "sql";
   try { expFmt = localStorage.getItem("schemaboard.export") || "sql"; if (!EXPORTS[expFmt]) expFmt = "sql"; } catch (e) {}
+  // Names the export writes differently from the canvas: listed, never silent, with a way to make the canvas match
+  function showRenamed(f) {
+    const box = $("expRename"), list = f === "image" ? [] : CS.renamedNames(state);
+    box.hidden = !list.length; box.textContent = "";
+    if (!list.length) return;
+    const t = el("span", "");
+    t.append(document.createTextNode((list.length === 1 ? "1 name isn't" : list.length + " names aren't") + " valid or unique in SQL, so this export writes " + (list.length === 1 ? "it" : "them") + " differently: "));
+    list.slice(0, 6).forEach((r, i) => { if (i) t.append(document.createTextNode(", ")); t.append(el("code", "", { textContent: r.label }), document.createTextNode(" → "), el("code", "", { textContent: r.to })); });
+    if (list.length > 6) t.append(document.createTextNode(" and " + (list.length - 6) + " more"));
+    t.append(document.createTextNode("."));
+    box.appendChild(t);
+    if (canEdit()) {
+      const b = el("button", "btn", { type: "button", textContent: "Rename on the canvas" });
+      b.addEventListener("click", () => { for (const r of list) patch(r.kind === "table" ? "entities" : "attrs", r.id, { name: r.to }); showExport(expFmt); toast("Renamed " + list.length + " name" + (list.length === 1 ? "" : "s") + " on the canvas. Ctrl+Z undoes it."); });
+      box.appendChild(b);
+    }
+  }
   function showExport(f) {
     expFmt = f; try { localStorage.setItem("schemaboard.export", f); } catch (e) {}
     document.querySelectorAll("#expTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.f === f)));
     $("expNote").textContent = EXPORTS[f].note;
+    showRenamed(f);
     const image = f === "image";
     $("sqlOut").hidden = image; $("imgPane").hidden = !image;
     $("sqlCopy").textContent = image ? "Copy image" : "Copy";
