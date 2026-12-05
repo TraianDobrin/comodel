@@ -523,13 +523,54 @@ function buildSql(st) {
   return out.join("\n\n") + "\n";
 }
 
+// Renamed tables and columns between two versions, found by id: the SQL to rename them (and the constraints and
+// indexes PostgreSQL named after them), and `a` with the new names, so the rest of the comparison sees no difference.
+// A name that's taken on the other side (two names swapped, say) isn't treated as a rename.
+function renamesOf(a, b) {
+  const out = { a, sql: [], changes: [] };
+  const byId = (list) => new Map(list.filter((x) => x.id).map((x) => [x.id, x]));
+  const aT = byId(a), names = (list) => new Set(list.map((x) => x.name));
+  const aNames = names(a), bNames = names(b);
+  const tRen = new Map(), cRen = new Map(); // old table name -> new; "table.col" (old names) -> new col name
+  for (const tb of b) { const ta = aT.get(tb.id); if (!ta) continue;
+    if (ta.name !== tb.name && !aNames.has(tb.name) && !bNames.has(ta.name)) tRen.set(ta.name, tb.name);
+    if (ta.name !== tb.name && tRen.get(ta.name) !== tb.name) continue; // matched by name instead (see above)
+    const aC = byId(ta.cols), aCn = names(ta.cols), bCn = names(tb.cols);
+    for (const c of tb.cols) { const o = aC.get(c.id);
+      if (o && o.name !== c.name && !aCn.has(c.name) && !bCn.has(o.name)) cRen.set(ta.name + "." + o.name, c.name); }
+  }
+  if (!tRen.size && !cRen.size) return out;
+  const tn = (t) => tRen.get(t) || t, cn = (t, c) => cRen.get(t + "." + c) || c;
+  const a2 = a.map((t) => ({ ...t, name: tn(t.name),
+    cols: t.cols.map((c) => ({ ...c, name: cn(t.name, c.name), ref: c.ref ? { table: tn(c.ref.table), col: cn(c.ref.table, c.ref.col) } : c.ref })),
+    indexes: (t.indexes || []).map((ix) => ({ ...ix, cols: ix.cols.map((c) => cn(t.name, c)) })) }));
+  a2.enums = a.enums; out.a = a2;
+  for (const [o, n] of tRen) { out.sql.push(`ALTER TABLE ${qi(o)} RENAME TO ${qi(n)};`); out.changes.push({ kind: "change", text: `Renamed table ${o} → ${n}` }); }
+  for (const [k, n] of cRen) { const [t, o] = [k.slice(0, k.indexOf(".")), k.slice(k.indexOf(".") + 1)];
+    out.sql.push(`ALTER TABLE ${qi(tn(t))} RENAME COLUMN ${qi(o)} TO ${qi(n)};`); out.changes.push({ kind: "change", text: `${tn(t)}: renamed column ${o} → ${n}` }); }
+  // PostgreSQL keeps the old names of keys, constraints and indexes; rename the ones named after a table or column
+  const rc = (t, o, n) => { if (o !== n) out.sql.push(`ALTER TABLE ${qi(t)} RENAME CONSTRAINT ${qi(o)} TO ${qi(n)};`); };
+  a.forEach((t, i) => { if (t.cols.some((c) => c.pk)) rc(a2[i].name, pgName(t.name, [], "pkey"), pgName(a2[i].name, [], "pkey")); });
+  const f1 = fkGroups(a), f2 = fkGroups(a2);
+  f1.groups.forEach((g, i) => { if (!fkProblem(a, g)) rc(f2.groups[i].table, g.name, f2.groups[i].name); });
+  const u1 = [...uniquesOf(a, f1).values()], u2 = [...uniquesOf(a2, f2).values()];
+  if (u1.length === u2.length) u1.forEach((u, i) => rc(u2[i].table, u.name, u2[i].name));
+  a.forEach((t, i) => t.cols.forEach((c, j) => { if (!SERIAL[c.type]) return; const o = pgName(t.name, [c.name], "seq"), n = pgName(a2[i].name, [a2[i].cols[j].name], "seq");
+    if (o !== n) out.sql.push(`ALTER SEQUENCE ${qi(o)} RENAME TO ${qi(n)};`); })); // serial columns own a sequence named after them
+  a.forEach((t, i) => { const x1 = indexesOf(t), x2 = indexesOf(a2[i]);
+    if (x1.length === x2.length) x1.forEach((x, j) => { if (x.name !== x2[j].name) out.sql.push(`ALTER INDEX ${qi(x.name)} RENAME TO ${qi(x2[j].name)};`); }); });
+  return out;
+}
+
 // Migration SQL (PostgreSQL) that turns schema `a` into schema `b` (lists of tables, as tablesOf returns), plus a
-// plain-language list of the changes. Tables and columns are matched by name, so a rename shows as removed + added.
+// plain-language list of the changes. Tables and columns are matched by what they are on the canvas (their ids, kept in
+// saved versions), so a rename is RENAME TO / RENAME COLUMN and keeps the data; without ids they're matched by name.
 // Order: foreign keys that are in the way go first (any that touch a removed or changed table/column, or a changed
 // key), then keys, tables and columns change, then keys and foreign keys are added back, and removed tables go last.
-function migrationSql(a, b, labels = {}) {
+function migrationSql(a0, b, labels = {}) {
+  const ren = renamesOf(a0, b), a = ren.a;
   const A = Object.fromEntries(a.map((t) => [t.name, t])), B = Object.fromEntries(b.map((t) => [t.name, t]));
-  const changes = [];
+  const changes = [...ren.changes];
   const nn = (c) => !!(c.pk || c.notnull || SERIAL[c.type]); // serial columns are always NOT NULL
   const keysOf = (t) => t.cols.filter((c) => c.pk).map((c) => c.name);
   const removedT = new Set(a.filter((t) => !B[t.name]).map((t) => t.name));
@@ -655,6 +696,7 @@ function migrationSql(a, b, labels = {}) {
   const part = (title, list) => (list.length ? ["", "-- " + title, ...list] : []);
   const sql = [...head,
     ...(needsPostgis ? ["", "CREATE EXTENSION IF NOT EXISTS postgis; -- for geography columns (on Supabase: Database -> Extensions -> postgis)"] : []),
+    ...part("Renames (they keep the data)", ren.sql),
     ...part("Enum types (a new value can't be used in the same transaction it's added in)", [...enumNew, ...enumAlter]),
     ...part("Indexes that change or go", s.dropIx),
     ...part("Foreign keys in the way of the changes (added back below if they still exist)", s.dropFk),
@@ -678,6 +720,8 @@ function tablesOf(st) {
     name: ix && IDENT.test(ix.name || "") ? ix.name : undefined, unique: !!(ix && ix.unique),
     cols: ((ix && ix.cols) || []).map((aid) => st.attrs[aid] && st.attrs[aid].entity === eid ? cn.col[aid] : null).filter(Boolean),
   })).filter((ix) => ix.cols.length) }));
+  const hide = (o, id) => Object.defineProperty(o, "id", { value: id, enumerable: false });
+  tablesInOrder(st).forEach(([eid], i) => { hide(list[i], eid); attrsOf(st, eid).forEach(([aid], j) => hide(list[i].cols[j], aid)); });
   list.enums = Object.values(st.enums || {}).filter((e) => e && IDENT.test(e.name || "")).map((e) => ({ name: e.name, values: cleanValues(e.values) })).filter((e) => e.values.length).sort((x, y) => x.name.localeCompare(y.name));
   return list;
 }
