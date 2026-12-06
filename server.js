@@ -717,7 +717,7 @@ const TPL = require("./template-pages.js"); // public schema templates (/templat
 
 // ---- HTTP ----
 const sendJson = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
-const readBody = (req) => new Promise((ok) => { let body = ""; req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(body || "{}")); } catch { ok({}); } }); });
+const readBody = (req, max = 20000) => new Promise((ok) => { let body = ""; req.on("data", (c) => { body += c; if (body.length > max) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(body || "{}")); } catch { ok({}); } }); });
 const serveFile = (res, rel) => {
   const full = path.join(__dirname, "public", path.normalize(rel));
   if (!full.startsWith(path.join(__dirname, "public"))) { res.writeHead(403); return res.end(); }
@@ -781,9 +781,16 @@ const server = http.createServer(async (req, res) => {
 
   // Drafts: make one without an account (POST /api/try -> { id, key }); claim one once signed in (POST /api/try/<id>/claim).
   if (p === "/api/try" && req.method === "POST") {
-    const body = await readBody(req);
-    const seed = body.template ? TPL.canvasState(String(body.template)) : null; // opened from /templates/<slug>
+    const body = await readBody(req, 300000); // a pasted schema can be big
+    let seed = body.template ? TPL.canvasState(String(body.template)) : null; // opened from /templates/<slug>
     if (body.template && !seed) return sendJson(res, 404, { error: "There's no such template." });
+    if (!body.template && typeof body.schema === "string") { // opened from /sql-to-er-diagram
+      try {
+        const r = TPL.canvasFromText(body.schema);
+        if (r.tables > 500) return sendJson(res, 413, { error: "That's more than 500 tables. Open a smaller part of the schema." });
+        seed = r.state;
+      } catch (e) { return sendJson(res, 400, { error: /No tables/.test(e.message) ? e.message : "Couldn't read that SQL. Paste CREATE TABLE statements." }); }
+    }
     if (!AUTH) return sendJson(res, 400, { error: "Accounts are off: make canvases on the Canvases page." });
     const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
     if (!draftRateOk(ip)) return sendJson(res, 429, { error: "Too many new drafts from here. Try again in an hour, or create an account." });
@@ -1082,7 +1089,7 @@ const server = http.createServer(async (req, res) => {
   // For search engines: only the landing and sign-in pages are worth listing.
   if (p === "/robots.txt") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Allow: /templates", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
+    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Allow: /templates", "Allow: /sql-to-er-diagram", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
       "Sitemap: https://" + (CANONICAL_HOST || req.headers.host) + "/sitemap.xml", ""].join("\n"));
   }
   // Schema templates: public pages for search ("database schema for an online store"), rendered here in full.
@@ -1094,12 +1101,18 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" });
     return res.end(req.method === "HEAD" ? undefined : html);
   }
+  // SQL to ER diagram: paste SQL, see the diagram (drawn in the browser), open it as a canvas.
+  if ((p === "/sql-to-er-diagram" || p === "/sql-to-er-diagram/") && (req.method === "GET" || req.method === "HEAD")) {
+    logPage(req, res, "sql-tool");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" });
+    return res.end(req.method === "HEAD" ? undefined : TPL.renderSqlTool(CANONICAL_HOST || req.headers.host));
+  }
   // The public pages worth listing. No <lastmod>: the file's date changes with every deploy even when the page
   // doesn't, and Google learns to ignore dates that move like that.
   if (p === "/sitemap.xml") {
     res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
     return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-      ["/", "/templates", ...TPL.TEMPLATES.map((t) => "/templates/" + t.slug)].map((u) => "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + u + "</loc>\n  </url>\n").join("") + "</urlset>\n");
+      ["/", "/sql-to-er-diagram", "/templates", ...TPL.TEMPLATES.map((t) => "/templates/" + t.slug)].map((u) => "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + u + "</loc>\n  </url>\n").join("") + "</urlset>\n");
   }
   // Canvases, the Canvases list and Stats are never shown in search results, even when a link to one is public
   // (robots.txt only asks crawlers not to visit; this tells them not to list it either).

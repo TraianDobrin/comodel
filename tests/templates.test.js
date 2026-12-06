@@ -161,6 +161,28 @@ const T = require(path.join(dir, "templates.js"));
     check("…a name you give wins", (await api("POST", "/api/boards", "ana", { template: "blog", name: "Our blog" })).body.name === "Our blog");
     check("unknown template: 404", (await api("POST", "/api/boards", "ana", { template: "nope" })).status === 404);
     check("signed out: no canvas", (await fetch(base + "/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template: "crm" }) })).status === 401);
+
+    console.log("SQL to ER diagram page");
+    const st = await fetch(base + "/sql-to-er-diagram"); const sh = await st.text();
+    check("/sql-to-er-diagram is served and can be indexed", st.status === 200 && !/noindex/.test(sh) && sh.includes('<link rel="canonical" href="https://localhost:3058/sql-to-er-diagram">'));
+    check("…with the example diagram drawn on the server and the scripts for the live one", (sh.match(/<g class="card">/g) || []).length === 4 && ["/schema-code.js", "/formats.js", "/erd-svg.js"].every((s) => sh.includes('<script src="' + s + '">')));
+    check("…FAQ and app structured data", sh.includes('"@type":"FAQPage"') && sh.includes('"@type":"WebApplication"'));
+    check("the scripts it needs are served", (await Promise.all(["/schema-code.js", "/formats.js", "/erd-svg.js"].map((s) => fetch(base + s)))).every((r) => r.status === 200));
+    check("sitemap and robots.txt include it", (await (await fetch(base + "/sitemap.xml")).text()).includes("/sql-to-er-diagram</loc>") && (await (await fetch(base + "/robots.txt")).text()).includes("Allow: /sql-to-er-diagram"));
+    check("linked from the landing page and the template pages", land.includes('href="/sql-to-er-diagram"') && ih.includes('href="/sql-to-er-diagram"'));
+    const sqlIn = "CREATE TABLE `users` (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(200) NOT NULL);\nCREATE TABLE posts (id INT PRIMARY KEY, user_id INT NOT NULL, title TEXT);\nALTER TABLE posts ADD CONSTRAINT fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;";
+    const tryHdr = { "Content-Type": "application/json", "X-Forwarded-For": "10.9.9.9" };
+    const fs1 = await fetch(base + "/api/try", { method: "POST", headers: tryHdr, body: JSON.stringify({ schema: sqlIn }) }); const fj = await fs1.json();
+    const frow = db.boards.find((b) => b.id === fj.id);
+    check("POST /api/try { schema } makes a draft from pasted SQL", fs1.status === 201 && frow && frow.data.draft && frow.data.name === "From SQL", fj);
+    const ft = frow ? CS.tablesOf(frow.data) : [];
+    check("…with the tables and the foreign key from ALTER TABLE", ft.length === 2 && ft.find((t) => t.name === "posts").cols.find((c) => c.name === "user_id").ref.table === "users");
+    check("…laid out, not stacked", frow && new Set(Object.values(frow.data.entities).map((e) => e.x + "," + e.y)).size === 2);
+    const fbad = await fetch(base + "/api/try", { method: "POST", headers: tryHdr, body: JSON.stringify({ schema: "select 1;" }) });
+    check("SQL without tables: 400 with a reason, no draft", fbad.status === 400 && /No tables/.test((await fbad.json()).error));
+    const big = Array.from({ length: 2500 }, (_, i) => "create table t" + i + " (id int primary key, name text not null, note text);").join("\n");
+    const fbig = await fetch(base + "/api/try", { method: "POST", headers: tryHdr, body: JSON.stringify({ schema: big }) });
+    check("a big paste (150 kB) is read, but over 500 tables is refused", big.length > 150000 && fbig.status === 413, fbig.status);
   } finally { p.kill(); fake.close(); }
   console.log(`
 ${pass} passed, ${failN} failed`);
