@@ -1138,12 +1138,23 @@ function sendPeers(b) {
   for (const c of b.clients) { const k = peerKey(c.user); if (k && !people.has(k)) people.set(k, { id: k, name: c.user.name, color: c.user.color, avatar: c.user.avatar, role: c.role, guest: !!c.user.guest }); }
   b.clients.forEach((c) => send(c, { type: "peers", count: b.clients.size, people: [...people.values()], you: peerKey(c.user) }));
 }
-// Someone who opened a link without signing in.
-const newGuest = () => ({ id: null, guest: true, gid: crypto.randomBytes(6).toString("hex"), name: "Guest", color: "#6b7785", email: null });
+// Someone who opened a link without signing in. One browser is one guest (its visitor cookie, hashed so the cookie
+// itself is never sent to others): leaving and coming back, or two tabs, doesn't add a second guest.
+const newGuest = (visitor) => ({ id: null, guest: true, gid: visitor ? crypto.createHash("sha256").update("guest:" + visitor).digest("hex").slice(0, 12) : crypto.randomBytes(6).toString("hex"), name: "Guest", color: "#6b7785", email: null });
+// Connections that went quiet (a phone that left the page without closing it, a dropped network) are closed after
+// a missed ping, so they stop showing as people on the canvas.
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.alive === false) { ws.terminate(); continue; }
+    ws.alive = false;
+    try { ws.ping(); } catch { /* closing anyway */ }
+  }
+}, Number(process.env.PING_MS) || 30000).unref();
 
 // With accounts on, the first message on a socket must be { type: "auth", token }. No token = a guest
 // (only canvases shared with "anyone with the link" let guests in); a token that doesn't check out is refused.
 wss.on("connection", (ws, req) => {
+  ws.alive = true; ws.on("pong", () => { ws.alive = true; });
   const q = new URL(req.url, "http://x").searchParams;
   const id = q.get("board") || MAIN_ID;
   ws.visitor = visitorOf(req, null);
@@ -1155,7 +1166,7 @@ wss.on("connection", (ws, req) => {
     clearTimeout(timer);
     let m = null; try { m = JSON.parse(raw); } catch {}
     let user = null;
-    try { if (m && m.type === "auth") user = m.token ? await verifyToken(m.token) : newGuest(); } catch (e) { console.error("Auth check failed:", e.message); }
+    try { if (m && m.type === "auth") user = m.token ? await verifyToken(m.token) : newGuest(ws.visitor); } catch (e) { console.error("Auth check failed:", e.message); }
     if (!user) { send(ws, { type: "auth_failed" }); return ws.close(); }
     join(ws, id, user, m && typeof m.draft === "string" ? m.draft : null);
   });

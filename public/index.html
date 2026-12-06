@@ -101,6 +101,8 @@ button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .draftbar .txt b { font-weight: 600; }
 .draftbar .btn { padding: 5px 11px; text-decoration: none; }
 .draftbar a.plain { color: var(--accent); font-weight: 500; }
+.draftbar .draftx { margin-left: auto; width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; font-size: 13px; }
+.draftbar .draftx:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 
 .workspace { flex: 1; min-height: 0; display: flex; }
 .stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; cursor: grab; touch-action: none; }
@@ -210,6 +212,8 @@ svg.links .tag .x { fill: var(--danger); }
 .card.src { outline: 2px solid var(--accent); outline-offset: 3px; }
 .head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line); cursor: grab; background: var(--accent-soft); border-radius: 8px 8px 0 0; }
 .head:active { cursor: grabbing; }
+@media (pointer: coarse) { .head { padding-top: 9px; padding-bottom: 9px; } .head input { font-size: 16px; } }
+.card.lifted { box-shadow: 0 10px 28px rgba(0,0,0,.22); }
 .head input { flex: 1; min-width: 0; border: 0; background: transparent; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink); padding: 3px 2px; }
 .icon { border: 0; background: transparent; width: 26px; height: 26px; border-radius: 5px; font-size: 14px; color: var(--muted); display: grid; place-items: center; flex: none; }
 .icon:hover { background: var(--surface); color: var(--ink); }
@@ -488,7 +492,7 @@ body.guest #canvasesBtn { display: none; }
   <span id="account"></span>
 </header>
 <div class="notice" id="notice" hidden></div>
-<div class="draftbar" id="draftBar" hidden><span class="txt"><b>Draft, not saved to an account.</b> It will be deleted on <b id="draftDate"></b>, <span id="draftDays">30</span> days after its last change. Create an account to keep it and share it.</span><a class="btn primary" id="draftSignup" href="/login?mode=signup">Create account</a><a class="plain" id="draftSignin" href="/login">Sign in</a></div>
+<div class="draftbar" id="draftBar" hidden><span class="txt"><b>Draft, not saved to an account.</b> It will be deleted on <b id="draftDate"></b>, <span id="draftDays">30</span> days after its last change. Create an account to keep it and share it.</span><a class="btn primary" id="draftSignup" href="/login?mode=signup">Create account</a><a class="plain" id="draftSignin" href="/login">Sign in</a><button class="icon draftx" id="draftClose" type="button" title="Hide this until next time" aria-label="Hide this message">&#10005;</button></div>
 <div class="workspace">
 <main class="stage" id="stage">
   <div class="sizer" id="sizer">
@@ -1630,21 +1634,34 @@ body.guest #canvasesBtn { display: none; }
   let lastSent = 0;
   function enableDrag(root, handle, id) {
     handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.target.closest("input,button") || linkModeOn || !canEdit()) return; // only left-drag moves a table; not when view-only
+      const finger = e.pointerType === "touch" || e.pointerType === "pen";
+      // a finger may start on the table name (it fills most of the header): it moves the table once it moves, a tap edits the name
+      const onName = finger && e.target.matches("input") && document.activeElement !== e.target;
+      if (e.button !== 0 || e.target.closest("button") || (e.target.closest("input") && !onName) || linkModeOn || !canEdit()) return; // only left-drag moves a table; not when view-only
       e.preventDefault();
-      leaveField(); // grabbing a table finishes the edit you were in
       const start = posOf(id), sx = e.clientX, sy = e.clientY;
-      localDrag = { id, x: start.x, y: start.y };
-      handle.setPointerCapture(e.pointerId);
+      let started = !finger; // a finger has to move a little first, so a tap stays a tap
+      if (started) { leaveField(); localDrag = { id, x: start.x, y: start.y }; } // grabbing a table finishes the edit you were in
+      try { handle.setPointerCapture(e.pointerId); } catch (err) { /* moves still arrive while the finger is on the header */ }
       const move = (ev) => {
         if (pinch) return;
+        if (!started) {
+          if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 8) return;
+          started = true; leaveField(); localDrag = { id, x: start.x, y: start.y }; root.classList.add("lifted");
+        }
         localDrag = { id, x: start.x + (ev.clientX - sx) / zoom, y: start.y + (ev.clientY - sy) / zoom };
         root.style.left = localDrag.x + "px"; root.style.top = localDrag.y + "px"; renderLinks();
         const now = Date.now();
         if (now - lastSent > 40 && ws && ws.readyState === 1) { lastSent = now; ws.send(JSON.stringify({ type: "drag", id, x: localDrag.x, y: localDrag.y })); }
       };
-      const up = () => {
+      const up = (ev) => {
         handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+        root.classList.remove("lifted");
+        if (!started) { // a tap: on the name, edit it
+          pinchedSince(e.pointerId);
+          if (onName && ev.type === "pointerup" && !pinch) { e.target.focus(); try { e.target.select(); } catch (err) { /* not a text field */ } }
+          return;
+        }
         if (pinch || pinchedSince(e.pointerId)) localDrag = { id, x: start.x, y: start.y }; // it was a pinch, not a move
         const fin = { x: snap(localDrag.x), y: snap(localDrag.y) };
         state.entities[id] && Object.assign(state.entities[id], fin);
@@ -2034,6 +2051,8 @@ body.guest #canvasesBtn { display: none; }
     if (remember) { try { localStorage.setItem("schemaboard.tools", open ? "1" : "0"); } catch (e) {} }
   }
   $("toolsToggle").addEventListener("click", () => setToolsOpen($("toolPanel").hidden, true));
+  // Tapping or clicking anywhere else closes the tools (not while linking: the panel holds the way to stop)
+  document.addEventListener("pointerdown", (e) => { if (!$("toolPanel").hidden && !linkModeOn && !$("tools").contains(e.target)) setToolsOpen(false, false); }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("toolPanel").hidden && $("tools").contains(document.activeElement)) { setToolsOpen(false, true); $("toolsToggle").focus(); }
   });
@@ -2698,10 +2717,11 @@ body.guest #canvasesBtn { display: none; }
   const BOARD = boardMatch ? boardMatch[1] : "";
   let boardMissing = false, connectedOnce = false;
   // A draft (made without an account at /try): this browser holds its key. The bar says when it'll be deleted.
-  let isDraft = false, draftDays = 30;
+  let isDraft = false, draftDays = 30, draftBarClosed = false;
+  $("draftClose").addEventListener("click", () => { draftBarClosed = true; $("draftBar").hidden = true; });
   function showDraft(info) {
     isDraft = !!info;
-    $("draftBar").hidden = !isDraft;
+    $("draftBar").hidden = !isDraft || draftBarClosed;
     document.body.classList.toggle("nocomments", isDraft || !SBAuth.enabled); // comments need an account
     if (!isDraft) return;
     draftDays = info.days || 30;

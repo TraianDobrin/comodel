@@ -89,7 +89,7 @@ const fake = http.createServer((req, res) => {
   });
 }).listen(4548);
 
-const env = { ...process.env, PORT: "3008", SUPABASE_URL: "http://localhost:4548", SUPABASE_SERVICE_ROLE_KEY: SECRET, SUPABASE_PUBLISHABLE_KEY: PUB };
+const env = { ...process.env, PORT: "3008", PING_MS: "400", SUPABASE_URL: "http://localhost:4548", SUPABASE_SERVICE_ROLE_KEY: SECRET, SUPABASE_PUBLISHABLE_KEY: PUB };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const base = "http://localhost:3008";
 const api = async (method, p, who, body) => { const r = await fetch(base + p, { method, headers: { "Content-Type": "application/json", Authorization: "Bearer tok-" + who }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
@@ -224,6 +224,28 @@ const check = (label, cond, extra) => { if (cond) pass++; else failN++; console.
   check("Others see a Guest in the people list", a.log.filter((m) => m.type === "peers").pop().people.some((p) => p.guest && p.name === "Guest"));
   const gp = g1.log.filter((m) => m.type === "peers").pop();
   check("The guest sees themself as 'you'", gp && gp.people.some((p) => p.id === gp.you && p.guest), gp && gp.you);
+  // one browser = one guest: leaving and coming back (the old connection still open) doesn't add a second one
+  const gc = (cookie, opts = {}) => new Promise((ok) => {
+    const ws = new WebSocket("ws://localhost:3008/ws", { headers: cookie ? { Cookie: "sbv=" + cookie } : {}, ...opts }), log = [];
+    ws.on("open", () => ws.send(JSON.stringify({ type: "auth", token: null })));
+    ws.on("message", (m) => { const msg = JSON.parse(m); log.push(msg); if (msg.type === "init") ok({ ws, log }); });
+  });
+  const guestsNow = () => a.log.filter((m) => m.type === "peers").pop().people.filter((p) => p.guest);
+  const g0n = guestsNow().length;
+  const s1 = await gc("phoneBrowser01"), s2 = await gc("phoneBrowser01"); await wait(150);
+  check("Same browser twice (left and came back): one guest, not two", guestsNow().length === g0n + 1, guestsNow().length - g0n);
+  check("…and the visitor cookie isn't what others see", !JSON.stringify(a.log).includes("phoneBrowser01"));
+  const s3 = await gc("otherBrowser02"); await wait(150);
+  check("Another browser: another guest", guestsNow().length === g0n + 2);
+  s1.ws.close(); await wait(150);
+  check("One of the two tabs closing keeps that guest", guestsNow().length === g0n + 2);
+  s2.ws.close(); s3.ws.close(); await wait(150);
+  check("Both gone: back to where it was", guestsNow().length === g0n);
+  // a connection that stops answering (a phone that left without closing the page) is dropped after a missed ping
+  const dead = await gc("frozenPhone03", { autoPong: false }); await wait(150);
+  check("A silent connection shows as a guest at first", guestsNow().length === g0n + 1);
+  await wait(1100);
+  check("…and is dropped once it misses a ping", guestsNow().length === g0n && dead.ws.readyState !== 1, dead.ws.readyState);
   g1.ws.send(JSON.stringify({ type: "op", action: "set", col: "entities", id: "t_guest1", data: { name: "g", x: 0, y: 0 } }));
   g1.ws.send(JSON.stringify({ type: "rename", name: "guest rename" }));
   await wait(200);
