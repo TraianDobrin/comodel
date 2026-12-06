@@ -28,3 +28,8 @@ revoke all on table public.site_events, public.site_admins from anon, authentica
 
 -- To let someone else see stats:
 -- insert into public.site_admins (user_id) values ('<auth user id>');
+
+-- Dec 6: browser family on page views, and time on page (kind = 'stay': a page view id and seconds on screen).
+alter table public.site_events add column if not exists browser text;
+alter table public.site_events add column if not exists secs integer;
+alter table public.site_events add column if not exists pv text;

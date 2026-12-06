@@ -75,13 +75,14 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 td.when { color: var(--muted); white-space: nowrap; }
 .who { display: flex; align-items: center; gap: 8px; }
 .dot { width: 22px; height: 22px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 10px; font-weight: 600; flex: none; }
+.tag.bot { color: #b86a00; border-color: currentColor; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
 details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .msg { padding: 28px; text-align: center; color: var(--muted); }
 .msg.err { color: var(--danger); }
 .mine { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; }
 .mine input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 22px; }
+.cols2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px; margin-top: 22px; }
 @media (max-width: 760px) { .cols2 { grid-template-columns: 1fr; } }
 .hbar { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; align-items: center; gap: 8px 10px; font-size: 13px; }
 .hbar .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -105,6 +106,7 @@ td.pg { color: var(--muted); font-size: 12px; }
     <div><h1>Site stats</h1><div class="sub" id="sub">Loading…</div></div>
     <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
       <label class="mine" id="mineWrap" title="Browsers where you opened a canvas signed in as a site admin"><input type="checkbox" id="hideMine"> Hide my visits</label>
+      <label class="mine" id="botsWrap" title="Visits that loaded a page but never ran it (no time reported) and never opened a canvas: crawlers, link previews, scripts"><input type="checkbox" id="hideBots"> Hide likely bots</label>
       <button class="navbtn" id="refresh" type="button">Refresh</button>
     </div>
   </div>
@@ -121,6 +123,7 @@ td.pg { color: var(--muted); font-size: 12px; }
     <div class="cols2">
       <section class="panel"><h2>Where visitors came from</h2><p class="cap">The site that linked to Comodel (or a link's ?utm_source), first visit of each visitor. Counting started on Dec 6.</p><div class="hbar" id="sources"></div></section>
       <section class="panel"><h2>Devices</h2><p class="cap">One per visitor.</p><div class="hbar" id="devices"></div></section>
+      <section class="panel"><h2>Browsers</h2><p class="cap">One per visitor. In-app: a link opened inside an app like Instagram or Reddit.</p><div class="hbar" id="browsers"></div></section>
     </div>
     <section class="panel" style="margin-top:22px">
       <h2>Visitors</h2>
@@ -157,9 +160,10 @@ td.pg { color: var(--muted); font-size: 12px; }
   };
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
   let data = null;
-  const view = () => (data.all ? (hideMine() ? data.others : data.all) : data);
-  const hideMine = () => $("hideMine").checked;
-  const PAGE_NAMES = { home: "Landing page", board: "Canvas pages", canvases: "Canvases list", login: "Sign-in page", try: "Try page" };
+  const view = () => !data.all ? data : hideBots() && data.allNoBots ? (hideMine() ? data.othersNoBots : data.allNoBots) : (hideMine() ? data.others : data.all);
+  const hideMine = () => $("hideMine").checked, hideBots = () => $("hideBots").checked;
+  const dur = (s) => s == null ? "–" : s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min " + (s % 60 ? (s % 60) + " s" : "") : Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " min";
+  const PAGE_NAMES = { home: "Landing page", board: "Canvas pages", canvases: "Canvases list", login: "Sign-in page", try: "Try page", "sql-tool": "SQL to ER diagram", template: "Template pages", templates: "Templates list" };
   function hbars(el, obj, empty) {
     el.textContent = "";
     const rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, 12), max = Math.max(1, ...rows.map((r) => r[1]));
@@ -172,6 +176,7 @@ td.pg { color: var(--muted); font-size: 12px; }
     const tile = (lbl, num, more) => { const d = mk("div", "tile"); d.append(mk("span", "lbl", lbl), mk("span", "num", fmt(num)), mk("span", "more", more || "")); box.appendChild(d); };
     tile("Visitors today", t.visitorsToday, "different people");
     tile("Visitors, last 7 days", t.visitors7, fmt(t.visitors30) + " in 30 days · " + fmt(t.pageViews30) + " page views");
+    tile("Time on site", null, t.timed ? "median per visitor, of " + fmt(t.timed) + " who ran the page" : "counting starts with this version"); box.lastChild.querySelector(".num").textContent = t.timed ? dur(t.medianSecs) : "–";
     tile("Accounts", t.accounts, t.newAccounts7 ? "+" + fmt(t.newAccounts7) + " this week" : "none new this week");
     tile("Active people, 7 days", t.activePeople7, "opened a canvas · " + fmt(t.canvases) + " canvases in total");
   }
@@ -241,14 +246,16 @@ td.pg { color: var(--muted); font-size: 12px; }
       [...v.daily].reverse().map((d) => [td(dayLabel(d.date, true)), td(fmt(d.visitors), "n"), td(fmt(d.views), "n"), td(fmt(d.people), "n"), td(fmt(d.opens), "n")]));
     hbars($("sources"), v.sources && Object.fromEntries(Object.entries(v.sources).filter(([k]) => k !== "unknown")), "Nothing yet: counting starts with this version.");
     hbars($("devices"), v.devices, "Nothing yet: counting starts with this version.");
+    hbars($("browsers"), v.browsers, "Nothing yet: counting starts with this version.");
+    $("botsWrap").hidden = !s.botsKnown;
     $("mineWrap").hidden = !s.all;
-    const vlist = (s.visitors || []).filter((x) => !(hideMine() && x.mine));
-    table($("visitorTable"), [["Visitor"], ["Came from"], ["Device"], ["Pages"], ["Views", 1], ["Canvas opens", 1], ["Days", 1], ["Last seen"]],
+    const vlist = (s.visitors || []).filter((x) => !(hideMine() && x.mine) && !(hideBots() && x.bot));
+    table($("visitorTable"), [["Visitor"], ["Came from"], ["Device"], ["Browser"], ["Pages"], ["Views", 1], ["Time", 1], ["Canvas opens", 1], ["Days", 1], ["Last seen"]],
       vlist.map((x) => {
-        const who = mk("td"); who.append(document.createTextNode(x.who || "Anonymous")); who.appendChild(mk("span", "tag" + (x.mine ? " you" : ""), x.mine ? "you" : "#" + x.id));
+        const who = mk("td"); who.append(document.createTextNode(x.who || "Anonymous")); who.appendChild(mk("span", "tag" + (x.mine ? " you" : ""), x.mine ? "you" : "#" + x.id)); if (x.bot) { const b = mk("span", "tag bot", "likely bot"); b.title = "Loaded a page but never ran it, and never opened a canvas"; who.appendChild(b); }
         const pages = Object.entries(x.pages).sort((a, b) => b[1] - a[1]).map(([k, n]) => (PAGE_NAMES[k] || k).replace(/ page$/, "") + (n > 1 ? " ×" + n : "")).join(", ");
         const seen = td(ago(x.last), "when"); seen.title = "First seen " + new Date(x.first).toLocaleString();
-        return [who, td(x.ref || "–"), td(x.device || "–"), td(pages || "–", "pg"), td(fmt(x.views), "n"), td(fmt(x.opens), "n"), td(fmt(x.days), "n"), seen];
+        return [who, td(x.ref || "–"), td(x.device || "–"), td(x.browser || "–"), td(pages || "–", "pg"), td(fmt(x.views), "n"), td(dur(x.secs), "n"), td(fmt(x.opens), "n"), td(fmt(x.days), "n"), seen];
       }));
     table($("peopleTable"), [["Person"], ["Joined"], ["Last on a canvas"], ["Canvas opens", 1], ["Canvases", 1]],
       s.people.map((p) => {
@@ -272,6 +279,8 @@ td.pg { color: var(--muted); font-size: 12px; }
   }
   $("refresh").addEventListener("click", load);
   $("hideMine").checked = localStorage.getItem("comodel-stats-hide-mine") !== "0";
+  $("hideBots").checked = localStorage.getItem("comodel-stats-hide-bots") !== "0";
+  $("hideBots").addEventListener("change", () => { localStorage.setItem("comodel-stats-hide-bots", hideBots() ? "1" : "0"); if (data) render(); });
   $("hideMine").addEventListener("change", () => { localStorage.setItem("comodel-stats-hide-mine", hideMine() ? "1" : "0"); if (data) render(); });
   let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => data && chart(view().daily), 120); });
   SBTheme.mount($("themePick"));

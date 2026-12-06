@@ -165,6 +165,7 @@ ${body}
   <a href="/">Home</a><a href="/templates">Templates</a><a href="/sql-to-er-diagram">SQL to ER diagram</a><a href="/#pricing">Pricing</a><a href="mailto:support@comodel.app">support@comodel.app</a>
 </div></footer>
 <script>try { SBTheme.mount(document.getElementById("themePick")); } catch (e) {}</script>
+<script src="/stay.js" defer></script>
 ${(scripts || []).map((src) => `<script src="${src}"></script>`).join("")}
 ${script ? `<script>${script}</script>` : ""}
 </body>

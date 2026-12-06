@@ -152,6 +152,42 @@ for (let i = 1; i <= 5; i++) db.site_events.push({ id: ++n, at: T(2600 + i), kin
     check("no referrer: ?utm_source is used", added[1] && added[1].ref === "newsletter" && added[1].device === "desktop", added[1]);
     check("coming from the site itself isn't a source", added[2] && added[2].ref === null, added[2]);
     check("no full referrer URL is stored", !JSON.stringify(added).includes("SideProject"));
+
+    console.log("Browser and time on site");
+    const CHROME = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    const IG = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 300.0";
+    const visit = async (ua, cookie, path = "/") => { const r = await fetch(base + path, { headers: { "user-agent": ua, ...(cookie ? { cookie: "sbv=" + cookie } : {}) } }); await r.text(); };
+    const stay = (ua, cookie, body) => fetch(base + "/api/stay", { method: "POST", headers: { "user-agent": ua, "Content-Type": "text/plain", ...(cookie ? { cookie: "sbv=" + cookie } : {}) }, body: JSON.stringify(body) });
+    const b2 = db.site_events.length;
+    await visit(CHROME, "humanVisitor01"); await visit(IG, "instaVisitor02", "/templates/blog");
+    const r1 = await stay(CHROME, "humanVisitor01", { pv: "pageview0001", path: "/", secs: 0 });
+    await stay(CHROME, "humanVisitor01", { pv: "pageview0001", path: "/", secs: 30 });
+    await stay(CHROME, "humanVisitor01", { pv: "pageview0001", path: "/", secs: 75 });
+    await stay(CHROME, "humanVisitor01", { pv: "pageview0002", path: "/try", secs: 20 });
+    await stay(IG, "instaVisitor02", { pv: "pageview0003", path: "/templates/blog", secs: 12 });
+    check("/api/stay answers 204", r1.status === 204);
+    await visit(CHROME, "silentVisitor03"); // after time reporting started, and never reports
+    const nb = db.site_events.length;
+    await stay(CHROME, "humanVisitor01", { pv: "bad id!", path: "/", secs: 5 });
+    await stay(CHROME, "humanVisitor01", { pv: "pageview0009", path: "/stats", secs: 5 });
+    await stay(CHROME, "humanVisitor01", { pv: "pageview0009", path: "/", secs: 99999 });
+    await stay(CHROME, null, { pv: "pageview0009", path: "/", secs: 5 });
+    await stay("Googlebot/2.1", "humanVisitor01", { pv: "pageview0009", path: "/", secs: 5 });
+    await api("GET", "/api/stats", "ana");
+    check("bad id, unknown page, absurd time, no cookie, bot: none recorded", db.site_events.filter((e) => e.kind === "stay").length === 5, db.site_events.filter((e) => e.kind === "stay").length);
+    const added2 = db.site_events.slice(b2).filter((e) => e.kind === "page");
+    check("browser family stored with page views (Chrome, in-app)", added2[0].browser === "Chrome" && added2[1].browser === "in-app", added2.map((e) => e.browser));
+    check("no user agent string is stored", !JSON.stringify(db.site_events).includes("AppleWebKit"));
+    const s2 = (await api("GET", "/api/stats", "ana")).body;
+    const vh = s2.visitors.find((v) => v.id === "humanV"), vi = s2.visitors.find((v) => v.id === "instaV"), vs = s2.visitors.find((v) => v.id === "silent");
+    check("time on site: each page view's longest report, added up (75 + 20 s)", vh && vh.secs === 95 && vh.browser === "Chrome" && !vh.bot, vh);
+    check("in-app browser visitor with time", vi && vi.browser === "in-app" && vi.secs === 12 && !vi.bot, vi);
+    check("a visit that never ran the page is marked a likely bot", vs && vs.bot === true && vs.secs === null, vs);
+    check("visitors from before time reporting started aren't called bots", !s2.visitors.find((v) => v.id === "anaBro").bot);
+    check("hiding bots drops it from the counts", s2.allNoBots.tiles.visitors30 === s2.all.tiles.visitors30 - 1, [s2.all.tiles.visitors30, s2.allNoBots.tiles.visitors30]);
+    check("median time on site (of 12 and 95 s, the lower middle)", s2.all.tiles.medianSecs === 12 && s2.all.tiles.timed === 2, s2.all.tiles);
+    check("browsers panel counts each visitor once", s2.all.browsers.Chrome >= 2 && s2.all.browsers["in-app"] === 1, s2.all.browsers);
+    check("pages carry the time script", (await (await fetch(base + "/")).text()).includes('src="/stay.js"') && (await (await fetch(base + "/templates/blog")).text()).includes('src="/stay.js"'));
   } finally { p.kill(); fake.close(); }
   console.log(`
 ${pass} passed, ${failN} failed`);

@@ -339,10 +339,11 @@ async function requireUser(req, res) {
 // Each browser gets a random visitor id in a first-party cookie; no IP address is stored. Obvious bots are skipped.
 const EVENTS_FILE = path.join(BOARDS_DIR, "events.jsonl");
 const SITE_ADMIN_IDS = String(process.env.SITE_ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
-const BOT_UA = /bot|crawl|spider|slurp|curl|wget|python|httpclient|axios|node-fetch|go-http|java\/|monitor|uptime|pingdom|headless|lighthouse|preview|facebookexternalhit|embedly/i;
+const BOT_UA = /bot|crawl|spider|slurp|curl|wget|python|httpclient|axios|node-fetch|go-http|java\/|monitor|uptime|pingdom|headless|lighthouse|preview|facebookexternalhit|embedly|powershell|okhttp|libwww|scrapy|phantomjs/i;
 let eventBuf = [];
 function logEvent(e) {
-  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null, ref: e.ref || null, device: e.device || null });
+  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null, ref: e.ref || null, device: e.device || null,
+    browser: e.browser || null, secs: e.secs == null ? null : e.secs, pv: e.pv || null });
   if (eventBuf.length > 500) flushEvents();
 }
 async function flushEvents() {
@@ -376,14 +377,31 @@ function refOf(req) {
   return null;
 }
 const deviceOf = (req) => { const ua = String(req.headers["user-agent"] || ""); return /iPad|Tablet/i.test(ua) ? "tablet" : /Mobi|Android|iPhone/i.test(ua) ? "mobile" : "desktop"; };
-function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor, ref: refOf(req), device: deviceOf(req) }); }
+// The browser's family, from its user agent (the user agent itself isn't stored). In-app = a link opened inside an app (Instagram, Reddit, Facebook…).
+function browserOf(req) {
+  const ua = String(req.headers["user-agent"] || "");
+  if (!ua) return "none";
+  if (/FBAN|FBAV|Instagram|LinkedInApp|Snapchat|Twitter|Reddit|Line\/|MicroMessenger|; wv\)/i.test(ua)) return "in-app";
+  if (/SamsungBrowser/.test(ua)) return "Samsung";
+  if (/Edg(A|iOS)?\//.test(ua)) return "Edge";
+  if (/OPR\/|Opera/.test(ua)) return "Opera";
+  if (/Firefox\/|FxiOS/.test(ua)) return "Firefox";
+  if (/CriOS|Chrome\//.test(ua)) return "Chrome";
+  if (/Safari\//.test(ua)) return "Safari";
+  return "other";
+}
+function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor, ref: refOf(req), device: deviceOf(req), browser: browserOf(req) }); }
+// Time on a page: /stay.js on each public page reports how long the page has been on screen (when it loads, every
+// 30 s while you look at it, and when you leave). Only real browsers run it, so a visit without one is likely a bot.
+const pageOf = (p) => p === "/" ? "home" : /^\/b\//.test(p) ? "board" : /^\/boards\/?$/.test(p) ? "canvases" : /^\/try\/?$/.test(p) ? "try" : /^\/login\/?$/.test(p) ? "login"
+  : /^\/templates\/?$/.test(p) ? "templates" : /^\/templates\/[a-z0-9-]+\/?$/.test(p) ? "template" : /^\/sql-to-er-diagram\/?$/.test(p) ? "sql-tool" : null;
 
 async function loadEvents(sinceIso) {
   if (supabase) {
     const out = [];
     // Supabase answers at most 1000 rows per request (whatever the limit says), so read on until a request comes back empty
     for (let off = 0; off < 500000;) {
-      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=id,at,kind,page,visitor,user_id,canvas_id,ref,device&order=id.asc&limit=1000&offset=${off}`);
+      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=id,at,kind,page,visitor,user_id,canvas_id,ref,device,browser,secs,pv&order=id.asc&limit=1000&offset=${off}`);
       if (!rows.length) break;
       out.push(...rows); off += rows.length;
     }
@@ -422,6 +440,18 @@ async function buildStats() {
   const owner = {};
   for (const e of events) if (e.kind === "canvas_open" && e.visitor && e.user_id) owner[e.visitor] = e.user_id;
   const isMine = (e) => admins.has(e.user_id) || (e.visitor && admins.has(owner[e.visitor]));
+  // Time on the site: each page view's longest report from /stay.js, added up per visitor.
+  const stayMax = {}, ranPage = new Set();
+  for (const e of events) if (e.kind === "stay" && e.visitor) { ranPage.add(e.visitor); const k = e.visitor + "|" + (e.pv || ""); stayMax[k] = Math.max(stayMax[k] || 0, Number(e.secs) || 0); }
+  const secsOf = {};
+  for (const [k, s] of Object.entries(stayMax)) { const v = k.split("|")[0]; secsOf[v] = (secsOf[v] || 0) + s; }
+  // Likely a bot: loaded pages but never ran the page (no report from /stay.js) and never opened a canvas. Only judged
+  // for visits since time reporting started (earlier visits couldn't report).
+  const stayStart = events.find((e) => e.kind === "stay");
+  const firstPage = {}, opened = new Set();
+  for (const e of events) { if (e.kind === "page" && e.visitor && !firstPage[e.visitor]) firstPage[e.visitor] = e.at; if (e.kind === "canvas_open" && e.visitor) opened.add(e.visitor); }
+  const likelyBot = (v) => !!(stayStart && firstPage[v] && firstPage[v] >= stayStart.at && !ranPage.has(v) && !opened.has(v));
+  const isBotEvent = (e) => e.visitor && likelyBot(e.visitor);
   function count(list) {
     const daily = Object.fromEntries(days.map((d) => [d, { visitors: new Set(), people: new Set(), opens: 0, views: 0 }]));
     const v7 = new Set(), v30 = new Set(), vToday = new Set(), p7 = new Set(), pages = {}, sources = {}, devices = {};
@@ -437,25 +467,32 @@ async function buildStats() {
     const firstOf = {};
     for (const e of list) if (e.kind === "page" && e.visitor && !firstOf[e.visitor]) firstOf[e.visitor] = e;
     for (const e of Object.values(firstOf)) { const k = e.ref || (e.device ? "direct" : "unknown"); sources[k] = (sources[k] || 0) + 1; if (e.device) devices[e.device] = (devices[e.device] || 0) + 1; }
+    const times = [...v30].map((v) => secsOf[v]).filter((s) => s != null).sort((a, b) => a - b);
+    const browsers = {};
+    const seenB = new Set(); // each visitor once, from their first visit that has a browser (older visits have none)
+    for (const e of list) if (e.kind === "page" && e.visitor && e.browser && !seenB.has(e.visitor)) { seenB.add(e.visitor); browsers[e.browser] = (browsers[e.browser] || 0) + 1; }
     return {
-      tiles: { visitorsToday: vToday.size, visitors7: v7.size, visitors30: v30.size, pageViews30: views30, activePeople7: p7.size },
+      tiles: { visitorsToday: vToday.size, visitors7: v7.size, visitors30: v30.size, pageViews30: views30, activePeople7: p7.size,
+        medianSecs: times.length ? times[Math.floor((times.length - 1) / 2)] : null, timed: times.length },
+      browsers,
       pages, sources, devices,
       daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
     };
   }
   const all = count(events), others = count(events.filter((e) => !isMine(e)));
+  const allNoBots = count(events.filter((e) => !isBotEvent(e))), othersNoBots = count(events.filter((e) => !isMine(e) && !isBotEvent(e)));
   // every visitor (browser) of the last 30 days
   const vis = {};
   for (const e of events) {
     if (!e.visitor) continue;
-    const v = (vis[e.visitor] = vis[e.visitor] || { views: 0, opens: 0, pages: {}, days: new Set(), first: e.at, last: e.at, ref: null, device: null });
+    const v = (vis[e.visitor] = vis[e.visitor] || { views: 0, opens: 0, pages: {}, days: new Set(), first: e.at, last: e.at, ref: null, device: null, browser: null });
     v.last = e.at; v.days.add(String(e.at).slice(0, 10));
-    if (e.kind === "page") { v.views++; v.pages[e.page || "other"] = (v.pages[e.page || "other"] || 0) + 1; if (!v.ref && e.ref) v.ref = e.ref; if (!v.device && e.device) v.device = e.device; }
+    if (e.kind === "page") { v.views++; v.pages[e.page || "other"] = (v.pages[e.page || "other"] || 0) + 1; if (!v.ref && e.ref) v.ref = e.ref; if (!v.device && e.device) v.device = e.device; if (!v.browser && e.browser) v.browser = e.browser; }
     else if (e.kind === "canvas_open") v.opens++;
   }
   const visitors = Object.entries(vis).map(([id, v]) => {
     const uid = owner[id], mine = admins.has(uid);
-    return { id: id.slice(0, 6), mine, who: uid ? (names[uid] || "Someone") : null, views: v.views, opens: v.opens, pages: v.pages, days: v.days.size, first: v.first, last: v.last, ref: v.ref, device: v.device };
+    return { id: id.slice(0, 6), mine, who: uid ? (names[uid] || "Someone") : null, views: v.views, opens: v.opens, pages: v.pages, days: v.days.size, first: v.first, last: v.last, ref: v.ref, device: v.device, browser: v.browser, secs: secsOf[id] == null ? null : secsOf[id], bot: likelyBot(id) };
   }).sort((x, y) => String(y.last).localeCompare(String(x.last))).slice(0, 300);
   const perUser = {}, perCanvas = {};
   for (const e of events) if (e.kind === "canvas_open") {
@@ -463,10 +500,10 @@ async function buildStats() {
     if (e.canvas_id) { const pc = (perCanvas[e.canvas_id] = perCanvas[e.canvas_id] || { opens: 0, people: new Set(), last: null }); pc.opens++; pc.last = e.at; if (e.user_id) pc.people.add(e.user_id); }
   }
   const site = { accounts: accounts.length, newAccounts7: accounts.filter((a) => a.created_at && within(a.created_at, 7)).length, canvases: canvases.length };
-  for (const c of [all, others]) Object.assign(c.tiles, site);
+  for (const c of [all, others, allNoBots, othersNoBots]) Object.assign(c.tiles, site);
   return {
     generated_at: new Date(now).toISOString(), today,
-    all, others, mineKnown: visitors.some((v) => v.mine), visitors,
+    all, others, allNoBots, othersNoBots, botsKnown: !!stayStart, mineKnown: visitors.some((v) => v.mine), visitors,
     // kept for older pages: the same as all
     tiles: all.tiles, pages: all.pages, daily: all.daily,
     people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, admin: admins.has(a.id), opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
@@ -734,6 +771,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const p = url.pathname;
   if (p === "/healthz") { res.writeHead(200); return res.end("ok"); }
+  // Time on a page, from /stay.js (sent with sendBeacon, so it arrives as text). Not counted: bots, unknown pages, no cookie.
+  if (p === "/api/stay" && req.method === "POST") {
+    const body = await readBody(req, 500);
+    const visitor = visitorOf(req, null), page = pageOf(String(body.path || "")), secs = Math.round(Number(body.secs));
+    if (visitor && page && !isBot(req) && /^[A-Za-z0-9]{6,20}$/.test(String(body.pv || "")) && secs >= 0 && secs <= 6 * 3600)
+      logEvent({ kind: "stay", page, visitor, pv: String(body.pv), secs });
+    res.writeHead(204); return res.end();
+  }
   // Old address -> new one (pages only: API calls and live connections from pages still open there keep working).
   const host = String(req.headers.host || "").toLowerCase().split(":")[0];
   if (CANONICAL_HOST && host.endsWith(".onrender.com") && (req.method === "GET" || req.method === "HEAD") && !p.startsWith("/api/")) {
