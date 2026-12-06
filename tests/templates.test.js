@@ -150,6 +150,17 @@ const T = require(path.join(dir, "templates.js"));
     check("unknown template: 404, no draft made", bad.status === 404);
     const plain = await fetch(base + "/api/try", { method: "POST" }); const pj = await plain.json();
     check("without a template: an empty draft, as before", plain.status === 201 && Object.keys(db.boards.find((b) => b.id === pj.id).data.entities).length === 0);
+
+    console.log("Home: a new canvas from a template (signed in)");
+    const tl = await (await fetch(base + "/api/templates")).json();
+    check("GET /api/templates lists every template with its table count", tl.length === T.length && tl.every((x, i) => x.slug === T[i].slug && x.tables === CS.parseCode(T[i].code).length && x.name && x.about), tl[0]);
+    const nb = await api("POST", "/api/boards", "ana", { template: "crm" });
+    const nrow = db.boards.find((b) => b.id === (nb.body || {}).id);
+    check("POST /api/boards { template } makes your own canvas (not a draft), you as admin", nb.status === 201 && nrow && !nrow.data.draft && nrow.data.owner === U.ana && db.canvas_members.some((m) => m.canvas_id === nb.body.id && m.user_id === U.ana && m.role === "admin"), nb);
+    check("…named after the template, holding it exactly", nrow && nrow.data.name === "CRM (template)" && CS.migrationSql([], CS.tablesOf(nrow.data)).sql === CS.migrationSql([], CS.parseCode(T.find((t) => t.slug === "crm").code)).sql);
+    check("…a name you give wins", (await api("POST", "/api/boards", "ana", { template: "blog", name: "Our blog" })).body.name === "Our blog");
+    check("unknown template: 404", (await api("POST", "/api/boards", "ana", { template: "nope" })).status === 404);
+    check("signed out: no canvas", (await fetch(base + "/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template: "crm" }) })).status === 401);
   } finally { p.kill(); fake.close(); }
   console.log(`
 ${pass} passed, ${failN} failed`);

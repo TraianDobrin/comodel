@@ -6,10 +6,11 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<title>Canvases · Comodel</title>
+<title>Home · Comodel</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
-/* Layout: the same slim top bar as the board, then a centred column: "new canvas" form above a list of canvases. */
+/* Home (signed in): the same slim top bar as the board, then a centred column: "new canvas" form, a row of templates
+   that each open as a new canvas in one click, and your canvases, most recently edited first. */
 :root {
   --bg: #eef2f3; --grid: #c9d3d6; --surface: #ffffff; --ink: #1b2630; --muted: #5d6b75; --line: #d5dde0;
   --accent: #0d7480; --accent-soft: #d8eef0; --danger: #b3261e;
@@ -33,7 +34,7 @@ button, input { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .bar { display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { font-family: var(--font-display); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
-main { max-width: 720px; margin: 0 auto; padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
+main { max-width: 820px; margin: 0 auto; padding-block: 32px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
 h1 { font-family: var(--font-display); font-size: 26px; margin: 0; text-wrap: balance; }
 .sub { color: var(--muted); margin: -10px 0 0; line-height: 1.5; }
 form { display: flex; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
@@ -42,8 +43,19 @@ form input:focus-visible { outline: none; }
 form:focus-within { border-color: var(--accent); }
 .btn { border: 1px solid var(--accent); background: var(--accent); color: var(--surface); border-radius: 7px; padding: 8px 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .btn:disabled { opacity: .6; cursor: default; }
-.tplrow { margin: 8px 2px 0; font-size: 13.5px; color: var(--muted); }
-.tplrow a { color: var(--accent); font-weight: 500; }
+h2 { font-family: var(--font-display); font-size: 17px; margin: 10px 0 -6px; display: flex; align-items: baseline; gap: 12px; }
+h2 a { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--accent); margin-left: auto; text-decoration: none; }
+h2 a:hover { text-decoration: underline; }
+/* templates: one row that scrolls sideways */
+.tpls { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; }
+.tpl { scroll-snap-align: start; text-align: left; display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; min-height: 112px; }
+.tpl:hover { border-color: var(--accent); }
+.tpl:disabled { opacity: .6; cursor: default; }
+.tpl b { font-family: var(--font-display); font-size: 15px; font-weight: 600; }
+.tpl span { font-size: 12.5px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tpl small { margin-top: auto; font-size: 12px; color: var(--accent); }
+.navl { padding: 7px 10px; font-weight: 500; font-size: 13px; color: var(--ink); text-decoration: none; }
+.navl:hover { color: var(--accent); }
 .msg { min-height: 1.2em; font-size: 13px; color: var(--muted); }
 .msg.err { color: var(--danger); }
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -70,16 +82,18 @@ form:focus-within { border-color: var(--accent); }
 <script src="/analytics.js" async></script>
 </head>
 <body>
-<header class="bar"><a class="brand" href="/"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a><span style="margin-left:auto"></span><a href="/templates" style="padding:7px 10px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Templates</a><a id="statsLink" href="/stats" hidden style="border:1px solid var(--line); border-radius:7px; padding:7px 12px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Stats</a><span id="themePick"></span><span id="account"></span></header>
+<header class="bar"><a class="brand" href="/boards" title="Home"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a><span style="margin-left:auto"></span><a class="navl" href="/?home" title="comodel.app, as visitors see it">Website</a><a id="statsLink" href="/stats" hidden style="border:1px solid var(--line); border-radius:7px; padding:7px 12px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Stats</a><span id="themePick"></span><span id="account"></span></header>
 <main>
-  <h1>Canvases</h1>
-  <p class="sub">Canvases you're on. Each has its own people and roles: open one and use <b>Share</b> (admins) to add people.</p>
+  <h1>Home</h1>
+  <p class="sub">Start a new canvas, pick a template, or open one you're on. To add people to a canvas, open it and use <b>Share</b> (admins).</p>
   <form id="newForm">
     <input id="newName" maxlength="80" placeholder="Name for a new canvas, e.g. Billing service" autocomplete="off" aria-label="New canvas name">
     <button class="btn" id="newBtn" type="submit">New canvas</button>
   </form>
-  <p class="tplrow">Or <a href="/templates">start from a template</a>: e-commerce, chat app, SaaS, booking system and more.</p>
   <div class="msg" id="msg" role="status"></div>
+  <h2 id="tplHead" hidden>Start from a template <a href="/templates">All templates, with diagrams and SQL →</a></h2>
+  <div class="tpls" id="tpls" hidden></div>
+  <h2>Your canvases</h2>
   <div class="list" id="list"><div class="empty">Loading canvases…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -142,7 +156,7 @@ form:focus-within { border-color: var(--accent); }
       if (!r.ok) throw new Error();
       const boards = await r.json();
       list.textContent = "";
-      if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "You're not on any canvas yet. Create one above, or open a link someone shared and ask for access." })); return; }
+      if (!boards.length) { list.appendChild(Object.assign(document.createElement("div"), { className: "empty", textContent: "You're not on any canvas yet. Create one or start from a template above, or open a link someone shared and ask for access." })); return; }
       for (const b of boards) list.appendChild(row(b));
     } catch { list.innerHTML = '<div class="empty">Couldn\'t load the canvases. Refresh to try again.</div>'; }
   }
@@ -157,6 +171,30 @@ form:focus-within { border-color: var(--accent); }
       location.href = "/b/" + encodeURIComponent(id);
     } catch { msg.className = "msg err"; msg.textContent = "Couldn't create the canvas. Try again in a moment."; btn.disabled = false; }
   });
+  // Templates: each card makes a new canvas of yours with that schema, and opens it.
+  async function loadTemplates() {
+    try {
+      const list = await (await fetch("/api/templates")).json(), box = $("tpls");
+      for (const t of list) {
+        const b = mk("button", "tpl"); b.type = "button";
+        b.append(mk("b", "", t.name), mk("span", "", t.about), mk("small", "", t.tables + " tables"));
+        b.addEventListener("click", () => fromTemplate(t, b));
+        box.appendChild(b);
+      }
+      box.hidden = $("tplHead").hidden = !list.length;
+    } catch {}
+  }
+  async function fromTemplate(t, b) {
+    const msg = $("msg"), all = [...document.querySelectorAll(".tpl")];
+    all.forEach((x) => (x.disabled = true)); msg.className = "msg"; msg.textContent = "Making a " + t.name + " canvas…";
+    try {
+      const r = await SBAuth.authFetch("/api/boards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template: t.slug }) });
+      if (!r.ok) throw new Error();
+      const { id } = await r.json();
+      location.href = "/b/" + encodeURIComponent(id);
+    } catch { msg.className = "msg err"; msg.textContent = "Couldn't make the canvas. Try again in a moment."; all.forEach((x) => (x.disabled = false)); }
+  }
+  loadTemplates();
   SBTheme.mount($("themePick"));
   // As soon as we know you're signed in (redirects to /login if not), load the list and the Stats check
   // at the same time; the account menu appears when your profile arrives.

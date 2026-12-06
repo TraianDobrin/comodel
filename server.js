@@ -596,10 +596,10 @@ async function canvasesOf(user) {
   const list = await store.list(Object.keys(roles));
   return list.map((b) => ({ id: b.id, name: b.name, updated_at: b.updated_at, role: roles[b.id] }));
 }
-async function createCanvas(user, rawName) {
-  const name = String(rawName || "").trim().slice(0, 80) || "Untitled canvas";
+async function createCanvas(user, rawName, seed) { // seed: a template's tables (TPL.canvasState)
+  const name = String(rawName || "").trim().slice(0, 80) || (seed && seed.name) || "Untitled canvas";
   const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
-  await store.save(id, { name, owner: user.id, created_at: new Date().toISOString(), entities: {}, attrs: {}, links: {} });
+  await store.save(id, { entities: {}, attrs: {}, links: {}, ...(seed || {}), name, owner: user.id, created_at: new Date().toISOString() });
   if (AUTH) await access.setMember(id, user.id, "admin", user.id);
   return { id, name };
 }
@@ -769,7 +769,14 @@ const server = http.createServer(async (req, res) => {
   if (p === "/api/boards" && req.method === "POST") {
     const body = await readBody(req);
     const user = await requireUser(req, res); if (!user) return;
-    try { return sendJson(res, 201, await createCanvas(user, body.name)); } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+    const seed = body.template ? TPL.canvasState(String(body.template)) : null; // "Start from a template" on the Home page
+    if (body.template && !seed) return sendJson(res, 404, { error: "There's no such template." });
+    try { return sendJson(res, 201, await createCanvas(user, body.name, seed)); } catch (e) { return fail(res, e, "Couldn't create the canvas."); }
+  }
+  // The templates, for the Home page's "Start from a template" row (public: the same as /templates).
+  if (p === "/api/templates" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" });
+    return res.end(JSON.stringify(TPL.TEMPLATES.map((t) => ({ slug: t.slug, name: t.short, tables: (t.code.match(/^\S+ \{$/gm) || []).length, about: t.description.split(":")[1] ? t.description.split(":")[1].split(".")[0].trim() : "" }))));
   }
 
   // Drafts: make one without an account (POST /api/try -> { id, key }); claim one once signed in (POST /api/try/<id>/claim).
