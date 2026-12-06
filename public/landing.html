@@ -133,6 +133,11 @@ h2 { font-family: var(--font-display); font-size: clamp(26px, 3.4vw, 36px); lett
 .steps li::before { counter-increment: step; content: "0" counter(step); display: block; font: 500 13px var(--font-mono); color: var(--accent); margin-bottom: 6px; }
 .steps b { display: block; font-family: var(--font-display); font-size: 18px; margin-bottom: 4px; }
 .steps span { color: var(--muted); font-size: 14.5px; }
+.tpls { display: flex; flex-wrap: wrap; gap: 10px; }
+.tpls a { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 15px; text-decoration: none; font-size: 14.5px; }
+.tpls a:hover { border-color: var(--accent); color: var(--accent); }
+.tplmore { margin: 18px 0 0; font-size: 14.5px; }
+.tplmore a { color: var(--accent); }
 .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 0; }
 .specs > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
 .specs dt { font: 500 13px/1.6 var(--font-mono); color: var(--accent); }
@@ -176,6 +181,7 @@ footer a { color: var(--muted); }
   <div class="wrap">
     <a class="logo" href="/"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a>
     <span class="grow"></span>
+    <a class="btn ghost signin" href="/templates">Templates</a>
     <span id="themePick"></span>
     <a class="btn ghost signin" href="/login?next=%2Fboards">Sign in</a>
     <a class="btn primary" href="/login?mode=signup&amp;next=%2Fboards%3Fnew%3D1">Create account</a>
@@ -349,6 +355,28 @@ footer a { color: var(--muted); }
 
   <section>
     <div class="wrap">
+      <p class="kicker">Templates</p>
+      <h2>Or start from a ready-made schema.</h2>
+      <div class="tpls">
+          <a href="/templates/ecommerce">Online store</a>
+          <a href="/templates/chat-app">Chat / messaging</a>
+          <a href="/templates/blog">Blog / CMS</a>
+          <a href="/templates/social-network">Social network</a>
+          <a href="/templates/booking-system">Booking / reservations</a>
+          <a href="/templates/saas-multi-tenant">SaaS with teams & billing</a>
+          <a href="/templates/project-management">Tasks & projects</a>
+          <a href="/templates/learning-platform">Online courses (LMS)</a>
+          <a href="/templates/inventory-management">Inventory / warehouse</a>
+          <a href="/templates/food-delivery">Food delivery</a>
+          <a href="/templates/event-ticketing">Events & tickets</a>
+          <a href="/templates/crm">CRM / sales pipeline</a>
+      </div>
+      <p class="tplmore"><a href="/templates">All database schema templates, with ER diagrams and SQL →</a></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
       <div class="closing">
         <h2>Ready to sketch your schema?</h2>
         <p>Start with a blank canvas and invite the people who know the data.</p>
@@ -362,6 +390,7 @@ footer a { color: var(--muted); }
   <div class="wrap">
     <span>&copy; <span id="year"></span> Comodel</span>
     <span class="grow"></span>
+    <a href="/templates">Templates</a>
     <a href="#pricing">Pricing</a>
     <a href="mailto:support@comodel.app">support@comodel.app</a>
     <a href="/login?next=%2Fboards">Sign in</a>

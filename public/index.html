@@ -103,7 +103,8 @@ button.people:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .draftbar a.plain { color: var(--accent); font-weight: 500; }
 
 .workspace { flex: 1; min-height: 0; display: flex; }
-.stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; cursor: grab; }
+.stage { flex: 1; min-width: 0; min-height: 0; overflow: auto; position: relative; cursor: grab; touch-action: none; }
+html, body { touch-action: manipulation; }
 .codepanel { width: min(420px, 40vw); flex: none; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); min-height: 0; }
 .codehead { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .codetitle { font-family: var(--font-display); font-weight: 600; font-size: 15px; margin-right: auto; }
@@ -1636,6 +1637,7 @@ body.guest #canvasesBtn { display: none; }
       localDrag = { id, x: start.x, y: start.y };
       handle.setPointerCapture(e.pointerId);
       const move = (ev) => {
+        if (pinch) return;
         localDrag = { id, x: start.x + (ev.clientX - sx) / zoom, y: start.y + (ev.clientY - sy) / zoom };
         root.style.left = localDrag.x + "px"; root.style.top = localDrag.y + "px"; renderLinks();
         const now = Date.now();
@@ -1643,6 +1645,7 @@ body.guest #canvasesBtn { display: none; }
       };
       const up = () => {
         handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up);
+        if (pinch || pinchedSince(e.pointerId)) localDrag = { id, x: start.x, y: start.y }; // it was a pinch, not a move
         const fin = { x: snap(localDrag.x), y: snap(localDrag.y) };
         state.entities[id] && Object.assign(state.entities[id], fin);
         localDrag = null; render();
@@ -1901,22 +1904,54 @@ body.guest #canvasesBtn { display: none; }
   // Pan: right-drag or middle-drag anywhere (even over a table), or left-drag on empty space.
   stage.addEventListener("pointerdown", (e) => {
     const empty = e.target === stage || e.target === sizer || e.target === canvas || e.target === world || e.target === svg || e.target === $("empty");
-    if (!(e.button === 2 || e.button === 1 || (e.button === 0 && empty && !linkModeOn))) return;
+    const touch = e.pointerType === "touch" && !empty && e.button === 0 && !e.target.closest(".head, button, a, select, .keyedit, .detpop, .clash")
+      && !(linkModeOn && e.target.closest(".card"));
+    if (!(e.button === 2 || e.button === 1 || (e.button === 0 && empty && !linkModeOn) || touch)) return;
     if (e.button !== 0) e.preventDefault();
     else if (empty) { e.preventDefault(); leaveField(); } // clicking empty space finishes the edit you were in
     const sx = e.clientX, sy = e.clientY;
     let lx = sx, ly = sy; // scroll by each step, so the canvas growing mid-pan can't make the view jump
     panMoved = false;
     stage.classList.add("panning");
-    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* keep panning without capture */ }
+    if (!touch) try { stage.setPointerCapture(e.pointerId); } catch (err) { /* keep panning without capture */ } // a finger is already held by what it touched, so taps still reach it
     const move = (ev) => {
-      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 3) panMoved = true;
+      if (ev.pointerId !== e.pointerId) return;
+      if (pinch) { lx = ev.clientX; ly = ev.clientY; return; } // two fingers: the pinch moves the view
+      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > (touch ? 8 : 3)) panMoved = true;
+      if (touch && !panMoved) return;
+      if (touch) touchPanned = true;
       stage.scrollLeft -= ev.clientX - lx; stage.scrollTop -= ev.clientY - ly;
       lx = ev.clientX; ly = ev.clientY;
     };
     const up = () => { stage.classList.remove("panning"); stage.removeEventListener("pointermove", move); stage.removeEventListener("pointerup", up); stage.removeEventListener("pointercancel", up); };
     stage.addEventListener("pointermove", move); stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
   });
+  // Pinch with two fingers: zoom around the point between them, and pan as they move (the page itself doesn't zoom).
+  // Anything a finger started (moving a table, panning) pauses while two fingers are down.
+  const fingers = new Map(); let pinch = null, touchPanned = false; const pinched = new Set();
+  const pinchedSince = (id) => pinched.delete(id);
+  const mid = () => { const [a, b] = [...fingers.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }; };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    if (!fingers.size) touchPanned = false;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) { const m = mid(); pinch = { d: m.d, z: zoom, x: m.x, y: m.y }; fingers.forEach((_, id) => pinched.add(id)); if (document.activeElement && document.activeElement.blur && stage.contains(document.activeElement)) document.activeElement.blur(); }
+  }, true);
+  stage.addEventListener("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || fingers.size < 2) return;
+    const m = mid();
+    setZoom(pinch.z * m.d / pinch.d, m.x, m.y);
+    stage.scrollLeft -= m.x - pinch.x; stage.scrollTop -= m.y - pinch.y;
+    pinch.x = m.x; pinch.y = m.y;
+  }, true);
+  const lift = (e) => { if (!fingers.delete(e.pointerId)) return; if (fingers.size < 2 && pinch) { pinch = null; touchPanned = true; } if (!fingers.size) setTimeout(() => pinched.clear(), 0); };
+  stage.addEventListener("pointerup", lift, true); stage.addEventListener("pointercancel", lift, true);
+  // a drag or pinch that ends over something isn't a tap on it
+  stage.addEventListener("click", (e) => { if (touchPanned) { e.stopPropagation(); e.preventDefault(); touchPanned = false; } }, true);
+  // Safari on iPhone/iPad: its own pinch gesture events
+  for (const ev of ["gesturestart", "gesturechange"]) stage.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
   setZoom(1);
   boundsReady = true;
 

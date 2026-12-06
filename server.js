@@ -713,6 +713,8 @@ const mcp = require("./mcp.js").createMcp({
   siteUrl: CANONICAL_HOST ? "https://" + CANONICAL_HOST : "http://localhost:" + PORT,
 });
 
+const TPL = require("./template-pages.js"); // public schema templates (/templates)
+
 // ---- HTTP ----
 const sendJson = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
 const readBody = (req) => new Promise((ok) => { let body = ""; req.on("data", (c) => { body += c; if (body.length > 20000) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(body || "{}")); } catch { ok({}); } }); });
@@ -772,6 +774,9 @@ const server = http.createServer(async (req, res) => {
 
   // Drafts: make one without an account (POST /api/try -> { id, key }); claim one once signed in (POST /api/try/<id>/claim).
   if (p === "/api/try" && req.method === "POST") {
+    const body = await readBody(req);
+    const seed = body.template ? TPL.canvasState(String(body.template)) : null; // opened from /templates/<slug>
+    if (body.template && !seed) return sendJson(res, 404, { error: "There's no such template." });
     if (!AUTH) return sendJson(res, 400, { error: "Accounts are off: make canvases on the Canvases page." });
     const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
     if (!draftRateOk(ip)) return sendJson(res, 429, { error: "Too many new drafts from here. Try again in an hour, or create an account." });
@@ -779,7 +784,7 @@ const server = http.createServer(async (req, res) => {
       const id = crypto.randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/g, "").slice(0, 8).toLowerCase() || crypto.randomUUID().slice(0, 8);
       const key = crypto.randomBytes(24).toString("base64url");
       const now = new Date().toISOString();
-      await store.save(id, { name: "Untitled canvas", draft: { key: hashToken(key), created_at: now, touched: now }, created_at: now, entities: {}, attrs: {}, links: {} });
+      await store.save(id, { name: "Untitled canvas", entities: {}, attrs: {}, links: {}, ...(seed || {}), draft: { key: hashToken(key), created_at: now, touched: now }, created_at: now });
       return sendJson(res, 201, { id, key, days: DRAFT_DAYS });
     } catch (e) { return fail(res, e, "Couldn't make a canvas. Try again in a moment."); }
   }
@@ -1070,15 +1075,24 @@ const server = http.createServer(async (req, res) => {
   // For search engines: only the landing and sign-in pages are worth listing.
   if (p === "/robots.txt") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
+    return res.end(["User-agent: *", "Allow: /$", "Allow: /login", "Allow: /templates", "Disallow: /b/", "Disallow: /boards", "Disallow: /stats", "Disallow: /api/", "Disallow: /mcp", "",
       "Sitemap: https://" + (CANONICAL_HOST || req.headers.host) + "/sitemap.xml", ""].join("\n"));
   }
-  // The one public page worth listing. No <lastmod>: the file's date changes with every deploy even when the page
+  // Schema templates: public pages for search ("database schema for an online store"), rendered here in full.
+  const tm = p.match(/^\/templates(?:\/([a-z0-9-]{1,60}))?\/?$/);
+  if (tm && (req.method === "GET" || req.method === "HEAD")) {
+    const html = tm[1] ? TPL.renderTemplate(tm[1], CANONICAL_HOST || req.headers.host) : TPL.renderIndex(CANONICAL_HOST || req.headers.host);
+    if (!html) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("No such template. See /templates"); }
+    logPage(req, res, tm[1] ? "template" : "templates");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600" });
+    return res.end(req.method === "HEAD" ? undefined : html);
+  }
+  // The public pages worth listing. No <lastmod>: the file's date changes with every deploy even when the page
   // doesn't, and Google learns to ignore dates that move like that.
   if (p === "/sitemap.xml") {
     res.writeHead(200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
     return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-      "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + "/</loc>\n  </url>\n</urlset>\n");
+      ["/", "/templates", ...TPL.TEMPLATES.map((t) => "/templates/" + t.slug)].map((u) => "  <url>\n    <loc>https://" + (CANONICAL_HOST || req.headers.host) + u + "</loc>\n  </url>\n").join("") + "</urlset>\n");
   }
   // Canvases, the Canvases list and Stats are never shown in search results, even when a link to one is public
   // (robots.txt only asks crawlers not to visit; this tells them not to list it either).
