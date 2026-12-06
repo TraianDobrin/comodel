@@ -4,6 +4,7 @@
 const CS = require("./public/schema-code.js");
 const CF = require("./public/formats.js");
 const TEMPLATES = require("./templates.js");
+const LAYOUTS = (() => { try { return require("./template-layouts.json"); } catch { return {}; } })();
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bySlug = Object.fromEntries(TEMPLATES.map((t) => [t.slug, t]));
@@ -82,9 +83,16 @@ function canvasState(slug) {
   const tables = tablesOf(t);
   const st = { entities: {}, attrs: {}, links: {}, enums: {} };
   for (const op of CS.planCode(st, tables).ops) if (op.action === "set") st[op.col][op.id] = op.data; else if (op.action === "patch") st[op.col][op.id] = { ...st[op.col][op.id], ...op.data };
-  const h = (tb) => 96 + tb.cols.reduce((s, c) => s + 27 + (c.ref ? 22 : 0) + (c.default || c.unique || c.onDelete ? 16 : 0), 0) + 20 * (tb.indexes || []).length;
-  const pos = layout(tables, (tb) => ({ w: 250, h: h(tb) }), 140, 50);
-  for (const e of Object.values(st.entities)) if (pos[e.name]) { e.x = Math.round(pos[e.name].x + 40); e.y = Math.round(pos[e.name].y + 40); }
+  // a table card's height on the canvas (fitted to measured cards: rows, foreign key lines, detail lines, indexes, keys), a bit generous
+  const h = (tb) => 92 + tb.cols.reduce((s, c) => s + 27 + (c.ref ? 27 : 0) + (c.default || (c.unique && !c.pk) || c.onDelete ? 19 : 0) + (c.pk ? 21 : 0), 0) + 20 * (tb.indexes || []).length;
+  const pos = layout(tables, (tb) => ({ w: 250, h: h(tb) }), 140, 70);
+  // positions saved from the canvas's own Tidy up (template-layouts.json: each template opened on a canvas,
+  // Tidy up pressed, positions copied); a template whose tables changed since falls back to the column layout
+  const saved = LAYOUTS[slug] && tables.every((tb) => LAYOUTS[slug][tb.name]) ? LAYOUTS[slug] : null;
+  for (const e of Object.values(st.entities)) {
+    if (saved) { [e.x, e.y] = saved[e.name]; continue; }
+    if (pos[e.name]) { e.x = Math.round(pos[e.name].x + 40); e.y = Math.round(pos[e.name].y + 40); }
+  }
   return { name: t.title.replace(/ database schema$/i, "") + " (template)", ...st };
 }
 

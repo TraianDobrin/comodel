@@ -42,6 +42,8 @@ form input:focus-visible { outline: none; }
 form:focus-within { border-color: var(--accent); }
 .btn { border: 1px solid var(--accent); background: var(--accent); color: var(--surface); border-radius: 7px; padding: 8px 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .btn:disabled { opacity: .6; cursor: default; }
+.tplrow { margin: 8px 2px 0; font-size: 13.5px; color: var(--muted); }
+.tplrow a { color: var(--accent); font-weight: 500; }
 .msg { min-height: 1.2em; font-size: 13px; color: var(--muted); }
 .msg.err { color: var(--danger); }
 .list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -68,7 +70,7 @@ form:focus-within { border-color: var(--accent); }
 <script src="/analytics.js" async></script>
 </head>
 <body>
-<header class="bar"><a class="brand" href="/"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a><span style="margin-left:auto"></span><a id="statsLink" href="/stats" hidden style="border:1px solid var(--line); border-radius:7px; padding:7px 12px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Stats</a><span id="themePick"></span><span id="account"></span></header>
+<header class="bar"><a class="brand" href="/"><span class="brandmark" aria-hidden="true"><img class="mk-l" src="/logo/mark.svg" alt=""><img class="mk-d" src="/logo/mark-dark.svg" alt=""></span>Comodel</a><span style="margin-left:auto"></span><a href="/templates" style="padding:7px 10px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Templates</a><a id="statsLink" href="/stats" hidden style="border:1px solid var(--line); border-radius:7px; padding:7px 12px; font-weight:500; font-size:13px; color:var(--ink); text-decoration:none">Stats</a><span id="themePick"></span><span id="account"></span></header>
 <main>
   <h1>Canvases</h1>
   <p class="sub">Canvases you're on. Each has its own people and roles: open one and use <b>Share</b> (admins) to add people.</p>
@@ -76,6 +78,7 @@ form:focus-within { border-color: var(--accent); }
     <input id="newName" maxlength="80" placeholder="Name for a new canvas, e.g. Billing service" autocomplete="off" aria-label="New canvas name">
     <button class="btn" id="newBtn" type="submit">New canvas</button>
   </form>
+  <p class="tplrow">Or <a href="/templates">start from a template</a>: e-commerce, chat app, SaaS, booking system and more.</p>
   <div class="msg" id="msg" role="status"></div>
   <div class="list" id="list"><div class="empty">Loading canvases…</div></div>
 </main>

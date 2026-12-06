@@ -1,0 +1,137 @@
+{
+ "ecommerce": {
+  "customers": [40, 502],
+  "addresses": [458, 194],
+  "categories": [40, 821],
+  "products": [458, 601],
+  "product_variants": [876, 997],
+  "carts": [458, 1074],
+  "cart_items": [1294, 1019],
+  "orders": [876, 40],
+  "order_items": [1294, 546],
+  "payments": [1294, 51],
+  "reviews": [876, 524]
+ },
+ "chat-app": {
+  "users": [40, 315],
+  "conversations": [458, 293],
+  "conversation_members": [876, 40],
+  "messages": [876, 524],
+  "attachments": [1294, 755],
+  "reactions": [1294, 326]
+ },
+ "blog": {
+  "authors": [40, 40],
+  "categories": [40, 396],
+  "posts": [430, 469],
+  "tags": [40, 679],
+  "post_tags": [820, 608],
+  "comments": [820, 40],
+  "media": [430, 40]
+ },
+ "social-network": {
+  "users": [40, 623],
+  "follows": [458, 535],
+  "posts": [458, 931],
+  "post_media": [876, 1382],
+  "likes": [876, 579],
+  "comments": [876, 953],
+  "hashtags": [40, 1789],
+  "post_hashtags": [876, 1734],
+  "notifications": [876, 40]
+ },
+ "booking-system": {
+  "businesses": [40, 744],
+  "services": [458, 524],
+  "staff": [458, 931],
+  "staff_services": [876, 656],
+  "working_hours": [876, 986],
+  "time_off": [876, 1327],
+  "customers": [40, 326],
+  "bookings": [876, 40],
+  "booking_payments": [1294, 139]
+ },
+ "saas-multi-tenant": {
+  "users": [40, 40],
+  "organizations": [40, 388],
+  "memberships": [430, 40],
+  "invitations": [430, 482],
+  "plans": [40, 736],
+  "subscriptions": [430, 2430],
+  "invoices": [820, 40],
+  "projects": [430, 1003],
+  "api_keys": [430, 1974],
+  "audit_log": [430, 1471]
+ },
+ "project-management": {
+  "users": [40, 458],
+  "workspaces": [40, 744],
+  "workspace_members": [458, 491],
+  "projects": [458, 865],
+  "statuses": [876, 700],
+  "tasks": [1294, 458],
+  "task_assignees": [1712, 40],
+  "labels": [876, 1074],
+  "task_labels": [1712, 1217],
+  "comments": [1712, 370],
+  "time_entries": [1712, 799]
+ },
+ "learning-platform": {
+  "users": [40, 425],
+  "courses": [458, 381],
+  "sections": [876, 898],
+  "lessons": [1294, 744],
+  "enrollments": [876, 40],
+  "lesson_progress": [1712, 249],
+  "quiz_questions": [1712, 1140],
+  "quiz_options": [2141, 1129],
+  "quiz_attempts": [1712, 711],
+  "certificates": [876, 436]
+ },
+ "inventory-management": {
+  "products": [40, 40],
+  "warehouses": [40, 480],
+  "stock_levels": [430, 40],
+  "stock_movements": [430, 482],
+  "suppliers": [40, 763],
+  "supplier_products": [430, 985],
+  "purchase_orders": [430, 1389],
+  "purchase_order_items": [820, 40]
+ },
+ "food-delivery": {
+  "customers": [40, 40],
+  "customer_addresses": [430, 40],
+  "restaurants": [40, 369],
+  "menu_categories": [430, 450],
+  "menu_items": [820, 673],
+  "option_groups": [1210, 944],
+  "options": [1600, 415],
+  "couriers": [40, 752],
+  "orders": [820, 40],
+  "order_items": [1210, 40],
+  "order_item_options": [1600, 40],
+  "deliveries": [1210, 515]
+ },
+ "event-ticketing": {
+  "organizers": [40, 40],
+  "venues": [40, 342],
+  "events": [430, 40],
+  "ticket_types": [820, 40],
+  "customers": [40, 652],
+  "orders": [430, 588],
+  "tickets": [1210, 40],
+  "check_ins": [1600, 40]
+ },
+ "crm": {
+  "users": [40, 887],
+  "companies": [458, 766],
+  "contacts": [876, 612],
+  "pipelines": [40, 1360],
+  "stages": [458, 1294],
+  "deals": [876, 1118],
+  "deal_contacts": [1294, 1679],
+  "activities": [1294, 612],
+  "notes": [1294, 40],
+  "tasks": [1294, 1151]
+ }
+}
