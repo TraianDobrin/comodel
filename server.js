@@ -342,7 +342,7 @@ const SITE_ADMIN_IDS = String(process.env.SITE_ADMIN_IDS || "").split(",").map((
 const BOT_UA = /bot|crawl|spider|slurp|curl|wget|python|httpclient|axios|node-fetch|go-http|java\/|monitor|uptime|pingdom|headless|lighthouse|preview|facebookexternalhit|embedly/i;
 let eventBuf = [];
 function logEvent(e) {
-  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null });
+  eventBuf.push({ at: new Date().toISOString(), kind: e.kind, page: e.page || null, visitor: e.visitor || null, user_id: e.user_id || null, canvas_id: e.canvas_id || null, ref: e.ref || null, device: e.device || null });
   if (eventBuf.length > 500) flushEvents();
 }
 async function flushEvents() {
@@ -365,14 +365,27 @@ function visitorOf(req, res) {
   return id;
 }
 const isBot = (req) => { const ua = String(req.headers["user-agent"] || ""); return !ua || BOT_UA.test(ua) || req.headers.purpose === "prefetch" || /prefetch|prerender/i.test(String(req.headers["sec-purpose"] || "")); };
-function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor }); }
+// Where a visit came from: the other site's name only (reddit.com), or ?utm_source= / ?ref= from a shared link.
+function refOf(req) {
+  try { const u = new URL(req.url, "http://x"); const tag = u.searchParams.get("utm_source") || u.searchParams.get("ref");
+    const r = req.headers.referer ? new URL(req.headers.referer).hostname.replace(/^www\.|^old\.|^m\./, "") : "";
+    const self = String(req.headers.host || "").split(":")[0].replace(/^www\./, "");
+    if (r && r !== self) return r.slice(0, 80);
+    if (tag && /^[\w.-]{1,40}$/.test(tag)) return tag.toLowerCase();
+  } catch {}
+  return null;
+}
+const deviceOf = (req) => { const ua = String(req.headers["user-agent"] || ""); return /iPad|Tablet/i.test(ua) ? "tablet" : /Mobi|Android|iPhone/i.test(ua) ? "mobile" : "desktop"; };
+function logPage(req, res, page) { const visitor = visitorOf(req, res); if (!isBot(req)) logEvent({ kind: "page", page, visitor, ref: refOf(req), device: deviceOf(req) }); }
 
 async function loadEvents(sinceIso) {
   if (supabase) {
     const out = [];
-    for (let off = 0; off < 200000; off += 10000) { // pages of 10k rows
-      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=at,kind,page,visitor,user_id,canvas_id&order=at.asc&limit=10000&offset=${off}`);
-      out.push(...rows); if (rows.length < 10000) break;
+    // Supabase answers at most 1000 rows per request (whatever the limit says), so read on until a request comes back empty
+    for (let off = 0; off < 500000;) {
+      const rows = await supabase("GET", `site_events?at=gte.${encodeURIComponent(sinceIso)}&select=id,at,kind,page,visitor,user_id,canvas_id,ref,device&order=id.asc&limit=1000&offset=${off}`);
+      if (!rows.length) break;
+      out.push(...rows); off += rows.length;
     }
     return out;
   }
@@ -385,6 +398,11 @@ async function isSiteAdmin(user) {
   if (supabase) return (await supabase("GET", `site_admins?user_id=eq.${user.id}&select=user_id`)).length > 0;
   return false;
 }
+async function siteAdminIds() {
+  const ids = new Set(SITE_ADMIN_IDS);
+  if (supabase) for (const r of await supabase("GET", "site_admins?select=user_id")) ids.add(r.user_id);
+  return ids;
+}
 async function accountsList() {
   if (supabase) return (await supabase("GET", "profiles?select=id,display_name,color,created_at")).map((p) => ({ id: p.id, name: p.display_name, color: p.color, created_at: p.created_at }));
   return [...profileCache.entries()].map(([id, p]) => ({ id, name: p.name, color: p.color, created_at: null }));
@@ -395,35 +413,63 @@ async function buildStats() {
   const today = new Date(now).toISOString().slice(0, 10);
   const since = new Date(Date.parse(today) - 29 * DAY).toISOString();
   await flushEvents();
-  const [events, accounts, canvases] = await Promise.all([loadEvents(since), accountsList(), store.list()]);
+  const [events, accounts, canvases, admins] = await Promise.all([loadEvents(since), accountsList(), store.list(), siteAdminIds().catch(() => new Set())]);
+  if (!AUTH) for (const e of events) if (e.user_id) admins.add(e.user_id); // local runs: every account is you
   const days = Array.from({ length: 30 }, (_, i) => new Date(Date.parse(since) + i * DAY).toISOString().slice(0, 10));
-  const daily = Object.fromEntries(days.map((d) => [d, { visitors: new Set(), people: new Set(), opens: 0, views: 0 }]));
   const within = (iso, n) => Date.parse(iso) >= Date.parse(today) - (n - 1) * DAY;
-  const v7 = new Set(), v30 = new Set(), vToday = new Set(), p7 = new Set(), pages = {};
-  const perUser = {}, perCanvas = {};
-  let views30 = 0;
-  for (const e of events) {
-    const day = String(e.at).slice(0, 10), d = daily[day]; if (!d) continue;
-    if (e.kind === "page") {
-      views30++; d.views++; pages[e.page || "other"] = (pages[e.page || "other"] || 0) + 1;
-      if (e.visitor) { d.visitors.add(e.visitor); v30.add(e.visitor); if (within(e.at, 7)) v7.add(e.visitor); if (day === today) vToday.add(e.visitor); }
-    } else if (e.kind === "canvas_open") {
-      d.opens++;
-      if (e.user_id) { d.people.add(e.user_id); if (within(e.at, 7)) p7.add(e.user_id); }
-      if (e.user_id) { const pu = (perUser[e.user_id] = perUser[e.user_id] || { opens: 0, last: null, canvases: new Set() }); pu.opens++; pu.last = e.at; if (e.canvas_id) pu.canvases.add(e.canvas_id); }
-      if (e.canvas_id) { const pc = (perCanvas[e.canvas_id] = perCanvas[e.canvas_id] || { opens: 0, people: new Set(), last: null }); pc.opens++; pc.last = e.at; if (e.user_id) pc.people.add(e.user_id); }
+  const names = Object.fromEntries(accounts.map((a) => [a.id, a.name || "Someone"]));
+  // A browser is someone's once they open a canvas in it signed in (that visit has both the cookie and the account).
+  const owner = {};
+  for (const e of events) if (e.kind === "canvas_open" && e.visitor && e.user_id) owner[e.visitor] = e.user_id;
+  const isMine = (e) => admins.has(e.user_id) || (e.visitor && admins.has(owner[e.visitor]));
+  function count(list) {
+    const daily = Object.fromEntries(days.map((d) => [d, { visitors: new Set(), people: new Set(), opens: 0, views: 0 }]));
+    const v7 = new Set(), v30 = new Set(), vToday = new Set(), p7 = new Set(), pages = {}, sources = {}, devices = {};
+    let views30 = 0;
+    for (const e of list) {
+      const day = String(e.at).slice(0, 10), d = daily[day]; if (!d) continue;
+      if (e.kind === "page") {
+        views30++; d.views++; pages[e.page || "other"] = (pages[e.page || "other"] || 0) + 1;
+        if (e.visitor) { d.visitors.add(e.visitor); v30.add(e.visitor); if (within(e.at, 7)) v7.add(e.visitor); if (day === today) vToday.add(e.visitor); }
+      } else if (e.kind === "canvas_open") { d.opens++; if (e.user_id) { d.people.add(e.user_id); if (within(e.at, 7)) p7.add(e.user_id); } }
     }
+    // where each visitor first came from, and their device (counted once per visitor)
+    const firstOf = {};
+    for (const e of list) if (e.kind === "page" && e.visitor && !firstOf[e.visitor]) firstOf[e.visitor] = e;
+    for (const e of Object.values(firstOf)) { const k = e.ref || (e.device ? "direct" : "unknown"); sources[k] = (sources[k] || 0) + 1; if (e.device) devices[e.device] = (devices[e.device] || 0) + 1; }
+    return {
+      tiles: { visitorsToday: vToday.size, visitors7: v7.size, visitors30: v30.size, pageViews30: views30, activePeople7: p7.size },
+      pages, sources, devices,
+      daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
+    };
   }
+  const all = count(events), others = count(events.filter((e) => !isMine(e)));
+  // every visitor (browser) of the last 30 days
+  const vis = {};
+  for (const e of events) {
+    if (!e.visitor) continue;
+    const v = (vis[e.visitor] = vis[e.visitor] || { views: 0, opens: 0, pages: {}, days: new Set(), first: e.at, last: e.at, ref: null, device: null });
+    v.last = e.at; v.days.add(String(e.at).slice(0, 10));
+    if (e.kind === "page") { v.views++; v.pages[e.page || "other"] = (v.pages[e.page || "other"] || 0) + 1; if (!v.ref && e.ref) v.ref = e.ref; if (!v.device && e.device) v.device = e.device; }
+    else if (e.kind === "canvas_open") v.opens++;
+  }
+  const visitors = Object.entries(vis).map(([id, v]) => {
+    const uid = owner[id], mine = admins.has(uid);
+    return { id: id.slice(0, 6), mine, who: uid ? (names[uid] || "Someone") : null, views: v.views, opens: v.opens, pages: v.pages, days: v.days.size, first: v.first, last: v.last, ref: v.ref, device: v.device };
+  }).sort((x, y) => String(y.last).localeCompare(String(x.last))).slice(0, 300);
+  const perUser = {}, perCanvas = {};
+  for (const e of events) if (e.kind === "canvas_open") {
+    if (e.user_id) { const pu = (perUser[e.user_id] = perUser[e.user_id] || { opens: 0, last: null, canvases: new Set() }); pu.opens++; pu.last = e.at; if (e.canvas_id) pu.canvases.add(e.canvas_id); }
+    if (e.canvas_id) { const pc = (perCanvas[e.canvas_id] = perCanvas[e.canvas_id] || { opens: 0, people: new Set(), last: null }); pc.opens++; pc.last = e.at; if (e.user_id) pc.people.add(e.user_id); }
+  }
+  const site = { accounts: accounts.length, newAccounts7: accounts.filter((a) => a.created_at && within(a.created_at, 7)).length, canvases: canvases.length };
+  for (const c of [all, others]) Object.assign(c.tiles, site);
   return {
     generated_at: new Date(now).toISOString(), today,
-    tiles: {
-      visitorsToday: vToday.size, visitors7: v7.size, visitors30: v30.size, pageViews30: views30,
-      accounts: accounts.length, newAccounts7: accounts.filter((a) => a.created_at && within(a.created_at, 7)).length,
-      activePeople7: p7.size, canvases: canvases.length,
-    },
-    pages,
-    daily: days.map((d) => ({ date: d, visitors: daily[d].visitors.size, people: daily[d].people.size, opens: daily[d].opens, views: daily[d].views })),
-    people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
+    all, others, mineKnown: visitors.some((v) => v.mine), visitors,
+    // kept for older pages: the same as all
+    tiles: all.tiles, pages: all.pages, daily: all.daily,
+    people: accounts.map((a) => ({ name: a.name || "Someone", color: a.color, joined: a.created_at, admin: admins.has(a.id), opens30: (perUser[a.id] || {}).opens || 0, lastSeen: (perUser[a.id] || {}).last || null, canvases30: perUser[a.id] ? perUser[a.id].canvases.size : 0 }))
       .sort((x, y) => (y.lastSeen || "").localeCompare(x.lastSeen || "") || y.opens30 - x.opens30),
     canvases: canvases.map((c) => ({ name: c.name, opens30: (perCanvas[c.id] || {}).opens || 0, people30: perCanvas[c.id] ? perCanvas[c.id].people.size : 0, lastOpened: (perCanvas[c.id] || {}).last || null }))
       .sort((x, y) => y.opens30 - x.opens30 || (y.lastOpened || "").localeCompare(x.lastOpened || "")),

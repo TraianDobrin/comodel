@@ -10,6 +10,10 @@ create table if not exists public.site_events (
   user_id uuid references auth.users(id) on delete set null,
   canvas_id text                     -- no foreign key: keep history when a canvas is deleted
 );
+-- 2026-12-06: where a visit came from (the other site's name, or ?utm_source) and the kind of device
+alter table public.site_events
+  add column if not exists ref text check (char_length(ref) <= 80),
+  add column if not exists device text check (device in ('desktop', 'mobile', 'tablet'));
 create index if not exists site_events_at_idx on public.site_events (at desc);
 
 -- Who can open the Stats page (only the site owner).

@@ -79,6 +79,17 @@ td.when { color: var(--muted); white-space: nowrap; }
 details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 .msg { padding: 28px; text-align: center; color: var(--muted); }
 .msg.err { color: var(--danger); }
+.mine { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; user-select: none; }
+.mine input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 22px; }
+@media (max-width: 760px) { .cols2 { grid-template-columns: 1fr; } }
+.hbar { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; align-items: center; gap: 8px 10px; font-size: 13px; }
+.hbar .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar .track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.hbar .fill { height: 100%; background: var(--accent); border-radius: 4px; }
+.hbar .v { font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
+.you { color: var(--accent); border-color: var(--accent); }
+td.pg { color: var(--muted); font-size: 12px; }
 .note { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 </style>
 <script src="/theme.js"></script>
@@ -92,7 +103,10 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 <main>
   <div class="titlerow">
     <div><h1>Site stats</h1><div class="sub" id="sub">Loading…</div></div>
-    <button class="navbtn" id="refresh" type="button">Refresh</button>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <label class="mine" id="mineWrap" title="Browsers where you opened a canvas signed in as a site admin"><input type="checkbox" id="hideMine"> Hide my visits</label>
+      <button class="navbtn" id="refresh" type="button">Refresh</button>
+    </div>
   </div>
   <div id="state" class="panel msg">Loading stats…</div>
   <div id="content" hidden>
@@ -104,6 +118,15 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
       <div class="pages" id="pages"></div>
       <details style="margin-top:12px"><summary>Daily numbers as a table</summary><div class="tablewrap"><table id="dailyTable"></table></div></details>
     </section>
+    <div class="cols2">
+      <section class="panel"><h2>Where visitors came from</h2><p class="cap">The site that linked to Comodel (or a link's ?utm_source), first visit of each visitor. Counting started on Dec 6.</p><div class="hbar" id="sources"></div></section>
+      <section class="panel"><h2>Devices</h2><p class="cap">One per visitor.</p><div class="hbar" id="devices"></div></section>
+    </div>
+    <section class="panel" style="margin-top:22px">
+      <h2>Visitors</h2>
+      <p class="cap">Each browser that visited in the last 30 days, most recent first. A browser shows a name once someone opened a canvas in it signed in.</p>
+      <div class="tablewrap"><table id="visitorTable"></table></div>
+    </section>
     <section class="panel" style="margin-top:22px">
       <h2>People</h2>
       <p class="cap">Every account, and how they used canvases in the last 30 days.</p>
@@ -114,7 +137,7 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
       <p class="cap">How often each canvas was opened in the last 30 days.</p>
       <div class="tablewrap"><table id="canvasTable"></table></div>
     </section>
-    <p class="note" style="margin-top:14px">Counted by this site's server, so ad blockers don't hide visits. Each browser is one visitor (an anonymous cookie, no IP addresses). Obvious bots are left out. Days are in UTC.</p>
+    <p class="note" style="margin-top:14px">Counted by this site's server, so ad blockers don't hide visits. Each browser is one visitor (an anonymous cookie, no IP addresses). Obvious bots are left out. Days are in UTC. "Hide my visits" leaves out browsers where a site admin opened a canvas signed in (for a phone or another browser, open a canvas there once).</p>
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -134,6 +157,15 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
   };
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
   let data = null;
+  const view = () => (data.all ? (hideMine() ? data.others : data.all) : data);
+  const hideMine = () => $("hideMine").checked;
+  const PAGE_NAMES = { home: "Landing page", board: "Canvas pages", canvases: "Canvases list", login: "Sign-in page", try: "Try page" };
+  function hbars(el, obj, empty) {
+    el.textContent = "";
+    const rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, 12), max = Math.max(1, ...rows.map((r) => r[1]));
+    if (!rows.length) { el.appendChild(mk("span", "v", empty)); return; }
+    for (const [k, v] of rows) { const t = mk("span", "track"), fl = mk("span", "fill"); fl.style.width = (100 * v / max) + "%"; t.appendChild(fl); el.append(mk("span", "k", k), t, mk("span", "v", fmt(v))); }
+  }
 
   function tiles(t) {
     const box = $("tiles"); box.textContent = "";
@@ -198,17 +230,29 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
   function render() {
     const s = data;
     $("sub").textContent = "Last 30 days · updated " + ago(s.generated_at);
-    tiles(s.tiles);
-    chart(s.daily);
+    const v = view();
+    tiles(v.tiles);
+    chart(v.daily);
     const pg = $("pages"); pg.textContent = "";
-    const names = { home: "Landing page", board: "Canvas pages", canvases: "Canvases list", login: "Sign-in page" };
-    for (const [k, v] of Object.entries(s.pages).sort((a, b) => b[1] - a[1])) { const e = mk("span"); e.append(mk("b", "", fmt(v)), document.createTextNode(" " + (names[k] || k))); pg.appendChild(e); }
-    if (!Object.keys(s.pages).length) pg.appendChild(mk("span", "", "No page views yet: counting starts with this version of the site."));
+    const names = PAGE_NAMES;
+    for (const [k, n] of Object.entries(v.pages).sort((a, b) => b[1] - a[1])) { const e = mk("span"); e.append(mk("b", "", fmt(n)), document.createTextNode(" " + (names[k] || k))); pg.appendChild(e); }
+    if (!Object.keys(v.pages).length) pg.appendChild(mk("span", "", "No page views yet: counting starts with this version of the site."));
     table($("dailyTable"), [["Day"], ["Visitors", 1], ["Page views", 1], ["People on canvases", 1], ["Canvas opens", 1]],
-      [...s.daily].reverse().map((d) => [td(dayLabel(d.date, true)), td(fmt(d.visitors), "n"), td(fmt(d.views), "n"), td(fmt(d.people), "n"), td(fmt(d.opens), "n")]));
+      [...v.daily].reverse().map((d) => [td(dayLabel(d.date, true)), td(fmt(d.visitors), "n"), td(fmt(d.views), "n"), td(fmt(d.people), "n"), td(fmt(d.opens), "n")]));
+    hbars($("sources"), v.sources && Object.fromEntries(Object.entries(v.sources).filter(([k]) => k !== "unknown")), "Nothing yet: counting starts with this version.");
+    hbars($("devices"), v.devices, "Nothing yet: counting starts with this version.");
+    $("mineWrap").hidden = !s.all;
+    const vlist = (s.visitors || []).filter((x) => !(hideMine() && x.mine));
+    table($("visitorTable"), [["Visitor"], ["Came from"], ["Device"], ["Pages"], ["Views", 1], ["Canvas opens", 1], ["Days", 1], ["Last seen"]],
+      vlist.map((x) => {
+        const who = mk("td"); who.append(document.createTextNode(x.who || "Anonymous")); who.appendChild(mk("span", "tag" + (x.mine ? " you" : ""), x.mine ? "you" : "#" + x.id));
+        const pages = Object.entries(x.pages).sort((a, b) => b[1] - a[1]).map(([k, n]) => (PAGE_NAMES[k] || k).replace(/ page$/, "") + (n > 1 ? " ×" + n : "")).join(", ");
+        const seen = td(ago(x.last), "when"); seen.title = "First seen " + new Date(x.first).toLocaleString();
+        return [who, td(x.ref || "–"), td(x.device || "–"), td(pages || "–", "pg"), td(fmt(x.views), "n"), td(fmt(x.opens), "n"), td(fmt(x.days), "n"), seen];
+      }));
     table($("peopleTable"), [["Person"], ["Joined"], ["Last on a canvas"], ["Canvas opens", 1], ["Canvases", 1]],
       s.people.map((p) => {
-        const who = mk("td"); const w = mk("span", "who"); const dot = mk("span", "dot", initials(p.name)); dot.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480"; w.append(dot, mk("span", "", p.name)); who.appendChild(w);
+        const who = mk("td"); const w = mk("span", "who"); const dot = mk("span", "dot", initials(p.name)); dot.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color || "") ? p.color : "#0d7480"; w.append(dot, mk("span", "", p.name)); if (p.admin) w.appendChild(mk("span", "tag you", "you")); who.appendChild(w);
         return [who, td(p.joined ? new Date(p.joined).toLocaleDateString() : "–", "when"), td(ago(p.lastSeen), "when"), td(fmt(p.opens30), "n"), td(fmt(p.canvases30), "n")];
       }));
     table($("canvasTable"), [["Canvas"], ["Opens", 1], ["People", 1], ["Last opened"]],
@@ -227,7 +271,9 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
     finally { $("refresh").disabled = false; }
   }
   $("refresh").addEventListener("click", load);
-  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => data && chart(data.daily), 120); });
+  $("hideMine").checked = localStorage.getItem("comodel-stats-hide-mine") !== "0";
+  $("hideMine").addEventListener("change", () => { localStorage.setItem("comodel-stats-hide-mine", hideMine() ? "1" : "0"); if (data) render(); });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => data && chart(view().daily), 120); });
   SBTheme.mount($("themePick"));
   SBAuth.signedIn.then(load);
   SBAuth.ready.then(() => SBAuth.mountMenu($("account")));
