@@ -147,6 +147,7 @@ ${(jsonld || []).map((j) => `<script type="application/ld+json">${JSON.stringify
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>${CSS}</style>
 <script src="/theme.js"></script>
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4503808756506429" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="top"><div class="wrap">

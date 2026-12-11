@@ -183,6 +183,14 @@ const T = require(path.join(dir, "templates.js"));
     const big = Array.from({ length: 2500 }, (_, i) => "create table t" + i + " (id int primary key, name text not null, note text);").join("\n");
     const fbig = await fetch(base + "/api/try", { method: "POST", headers: tryHdr, body: JSON.stringify({ schema: big }) });
     check("a big paste (150 kB) is read, but over 500 tables is refused", big.length > 150000 && fbig.status === 413, fbig.status);
+
+    console.log("Ads (AdSense)");
+    const ADS = "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4503808756506429";
+    const pageHtml = async (u) => (await (await fetch(base + u)).text());
+    check("the ad code is on the landing page, the templates and the SQL tool", (await Promise.all(["/", "/templates", "/templates/blog", "/sql-to-er-diagram"].map(pageHtml))).every((h) => h.includes(ADS)));
+    check("…but not in the canvas editor, sign-in, Home or Try", (await Promise.all(["/b/main", "/login", "/boards", "/try"].map(pageHtml))).every((h) => !h.includes("adsbygoogle")));
+    const at = await fetch(base + "/ads.txt");
+    check("ads.txt is served with the publisher line", at.status === 200 && /text\/plain/.test(at.headers.get("content-type")) && (await at.text()).trim() === "google.com, pub-4503808756506429, DIRECT, f08c47fec0942fa0");
   } finally { p.kill(); fake.close(); }
   console.log(`
 ${pass} passed, ${failN} failed`);

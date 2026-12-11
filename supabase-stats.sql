@@ -33,3 +33,9 @@ revoke all on table public.site_events, public.site_admins from anon, authentica
 alter table public.site_events add column if not exists browser text;
 alter table public.site_events add column if not exists secs integer;
 alter table public.site_events add column if not exists pv text;
+-- The kind check has to allow 'stay' (it only allowed 'page' and 'canvas_open', so every batch with a time report was refused)
+alter table public.site_events drop constraint if exists site_events_kind_check;
+alter table public.site_events add constraint site_events_kind_check check (kind = any (array['page','canvas_open','stay']));
+alter table public.site_events add constraint site_events_browser_check check (char_length(browser) <= 20);
+alter table public.site_events add constraint site_events_secs_check check (secs between 0 and 21600);
+alter table public.site_events add constraint site_events_pv_check check (char_length(pv) <= 20);
